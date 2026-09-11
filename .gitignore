@@ -1,0 +1,79 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.eggs/
+*.egg
+
+# Virtual environments
+.venv/
+.venv-*/
+venv/
+
+# Java / Maven
+target/
+*.class
+*.jar
+*.war
+.m2/
+
+# Toolchains (downloaded JDK, Maven, etc.)
+.jdk17/
+.maven/
+.python3.12/
+
+# Temporary files
+tmp/
+temp/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Database
+*.db-shm
+*.db-wal
+# Keep the schema/seed .db: data/geonexus.db
+
+# Logs
+*.log
+
+# Environment
+.env
+.env.local
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Coverage
+.coverage
+htmlcov/
+.pytest_cache/
+
+# Output artifacts (generated)
+outputs/
+
+# Agent skills cache
+.agents/
+.pip-cache/
+
+# Test copies
+test_*/
+
+# These are Claude/system artifacts, not GeoNexus source
+skills/
+skills-lock.json
+*.pptx
+build_whitepaper.py
+build_whitepaper_cn.py
+generate_architecture.py
+merge_cafe_autogis_v4.py

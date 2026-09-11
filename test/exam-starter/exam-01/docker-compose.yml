@@ -1,0 +1,46 @@
+version: "3.8"
+
+services:
+  backend_a:
+    build: ./backend_a
+    ports:
+      - "8001:8001"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/search?q=test')"]
+      interval: 5s
+      retries: 5
+
+  backend_b:
+    build: ./backend_b
+    ports:
+      - "8002:8002"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8002/api/data?query=test')"]
+      interval: 5s
+      retries: 5
+
+  backend_c:
+    build: ./backend_c
+    ports:
+      - "8003:8003"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8003/query?keyword=test')"]
+      interval: 5s
+      retries: 5
+
+  gateway:
+    build: ./gateway
+    ports:
+      - "8080:8080"
+    depends_on:
+      - backend_a
+      - backend_b
+      - backend_c
+
+  # 测试容器 (仅在运行 run_exam.sh 时启动)
+  test:
+    build: ./test
+    depends_on:
+      - gateway
+    profiles:
+      - test

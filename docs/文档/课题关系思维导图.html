@@ -1,0 +1,959 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>全球地理信息智能框架及服务系统 - 课题1~4关系思维导图</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+            background: #0a0e27;
+            color: #e0e0e0;
+            min-height: 100vh;
+            overflow-x: auto;
+        }
+
+        .container {
+            max-width: 1600px;
+            margin: 0 auto;
+            padding: 40px 30px;
+        }
+
+        h1 {
+            text-align: center;
+            font-size: 24px;
+            font-weight: 700;
+            color: #fff;
+            margin-bottom: 8px;
+            letter-spacing: 2px;
+        }
+
+        .subtitle {
+            text-align: center;
+            font-size: 14px;
+            color: #8892b0;
+            margin-bottom: 50px;
+        }
+
+        /* Core Project Node */
+        .project-core {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            border-radius: 16px;
+            padding: 24px 32px;
+            text-align: center;
+            max-width: 600px;
+            margin: 0 auto 40px;
+            box-shadow: 0 20px 60px rgba(102, 126, 234, 0.3);
+        }
+
+        .project-core h2 {
+            font-size: 20px;
+            color: #fff;
+            margin-bottom: 8px;
+        }
+
+        .project-core .arch {
+            font-size: 13px;
+            color: rgba(255, 255, 255, 0.8);
+            background: rgba(255, 255, 255, 0.15);
+            border-radius: 20px;
+            padding: 4px 16px;
+            display: inline-block;
+            margin-top: 6px;
+        }
+
+        /* Relationship indicator */
+        .relationship-bar {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 12px;
+            margin-bottom: 30px;
+            flex-wrap: wrap;
+        }
+
+        .rel-item {
+            font-size: 11px;
+            padding: 4px 12px;
+            border-radius: 12px;
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            color: #8892b0;
+        }
+
+        .rel-item span {
+            color: #64ffda;
+            font-weight: 600;
+        }
+
+        /* Topics grid */
+        .topics-grid {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 30px;
+        }
+
+        /* Topic Card */
+        .topic-card {
+            border-radius: 16px;
+            overflow: hidden;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);
+        }
+
+        .topic-header {
+            padding: 20px 24px;
+            display: flex;
+            align-items: center;
+            gap: 16px;
+        }
+
+        .topic-number {
+            width: 48px;
+            height: 48px;
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 20px;
+            font-weight: 800;
+            color: #fff;
+            flex-shrink: 0;
+        }
+
+        .topic-header-text h3 {
+            font-size: 18px;
+            color: #fff;
+            margin-bottom: 4px;
+        }
+
+        .topic-header-text .role {
+            font-size: 12px;
+            padding: 2px 10px;
+            border-radius: 10px;
+            display: inline-block;
+        }
+
+        .topic-header-text .brief {
+            font-size: 13px;
+            color: rgba(255, 255, 255, 0.7);
+            margin-top: 6px;
+            line-height: 1.5;
+        }
+
+        .topic-body {
+            padding: 0 24px 24px;
+        }
+
+        /* Sub-tasks */
+        .subtasks {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 16px;
+            margin-bottom: 16px;
+        }
+
+        .subtask {
+            background: rgba(255, 255, 255, 0.04);
+            border-radius: 12px;
+            padding: 16px;
+            border: 1px solid rgba(255, 255, 255, 0.06);
+        }
+
+        .subtask-title {
+            font-size: 14px;
+            font-weight: 600;
+            color: #fff;
+            margin-bottom: 8px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .subtask-title .num {
+            width: 22px;
+            height: 22px;
+            border-radius: 6px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 11px;
+            font-weight: 700;
+            flex-shrink: 0;
+        }
+
+        .subtask-desc {
+            font-size: 12px;
+            color: #8892b0;
+            line-height: 1.6;
+            margin-bottom: 10px;
+        }
+
+        .subtask-outputs {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+        }
+
+        .output-tag {
+            font-size: 11px;
+            padding: 3px 8px;
+            border-radius: 6px;
+            background: rgba(255, 255, 255, 0.06);
+            color: #a8b2d1;
+            border: 1px solid rgba(255, 255, 255, 0.08);
+        }
+
+        /* Outputs section */
+        .outputs-section {
+            margin-top: 12px;
+            padding-top: 12px;
+            border-top: 1px solid rgba(255, 255, 255, 0.06);
+        }
+
+        .outputs-label {
+            font-size: 12px;
+            font-weight: 600;
+            color: #64ffda;
+            margin-bottom: 8px;
+            letter-spacing: 1px;
+        }
+
+        .outputs-list {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+
+        .output-item {
+            font-size: 12px;
+            padding: 4px 12px;
+            border-radius: 8px;
+            color: #fff;
+        }
+
+        /* Inter-topic connections */
+        .connections {
+            margin-top: 12px;
+            padding-top: 12px;
+            border-top: 1px solid rgba(255, 255, 255, 0.06);
+        }
+
+        .connections-label {
+            font-size: 12px;
+            font-weight: 600;
+            color: #ffd700;
+            margin-bottom: 8px;
+            letter-spacing: 1px;
+        }
+
+        .connection-item {
+            font-size: 12px;
+            color: #8892b0;
+            line-height: 1.6;
+            padding-left: 16px;
+            position: relative;
+            margin-bottom: 4px;
+        }
+
+        .connection-item::before {
+            content: "→";
+            position: absolute;
+            left: 0;
+            color: #ffd700;
+        }
+
+        /* Topic 1 - Core Base */
+        .topic-1 .topic-header {
+            background: linear-gradient(135deg, #1a1a3e 0%, #2d1b69 100%);
+        }
+
+        .topic-1 .topic-number {
+            background: linear-gradient(135deg, #667eea, #764ba2);
+        }
+
+        .topic-1 .role {
+            background: rgba(102, 126, 234, 0.2);
+            color: #667eea;
+            border: 1px solid rgba(102, 126, 234, 0.3);
+        }
+
+        .topic-1 .topic-body {
+            background: #111333;
+        }
+
+        .topic-1 .subtask-title .num {
+            background: rgba(102, 126, 234, 0.2);
+            color: #667eea;
+        }
+
+        .topic-1 .output-item {
+            background: rgba(102, 126, 234, 0.15);
+            border: 1px solid rgba(102, 126, 234, 0.25);
+        }
+
+        /* Topic 2 - Satellite */
+        .topic-2 .topic-header {
+            background: linear-gradient(135deg, #0d2137 0%, #1a3a5c 100%);
+        }
+
+        .topic-2 .topic-number {
+            background: linear-gradient(135deg, #00b4d8, #0077b6);
+        }
+
+        .topic-2 .role {
+            background: rgba(0, 180, 216, 0.2);
+            color: #00b4d8;
+            border: 1px solid rgba(0, 180, 216, 0.3);
+        }
+
+        .topic-2 .topic-body {
+            background: #0a1628;
+        }
+
+        .topic-2 .subtask-title .num {
+            background: rgba(0, 180, 216, 0.2);
+            color: #00b4d8;
+        }
+
+        .topic-2 .output-item {
+            background: rgba(0, 180, 216, 0.15);
+            border: 1px solid rgba(0, 180, 216, 0.25);
+        }
+
+        /* Topic 3 - SDG */
+        .topic-3 .topic-header {
+            background: linear-gradient(135deg, #1a2e1a 0%, #2d5a2d 100%);
+        }
+
+        .topic-3 .topic-number {
+            background: linear-gradient(135deg, #2ecc71, #27ae60);
+        }
+
+        .topic-3 .role {
+            background: rgba(46, 204, 113, 0.2);
+            color: #2ecc71;
+            border: 1px solid rgba(46, 204, 113, 0.3);
+        }
+
+        .topic-3 .topic-body {
+            background: #0d1f0d;
+        }
+
+        .topic-3 .subtask-title .num {
+            background: rgba(46, 204, 113, 0.2);
+            color: #2ecc71;
+        }
+
+        .topic-3 .output-item {
+            background: rgba(46, 204, 113, 0.15);
+            border: 1px solid rgba(46, 204, 113, 0.25);
+        }
+
+        /* Topic 4 - Knowledge */
+        .topic-4 .topic-header {
+            background: linear-gradient(135deg, #2d1a0a 0%, #5a3a1a 100%);
+        }
+
+        .topic-4 .topic-number {
+            background: linear-gradient(135deg, #f39c12, #e67e22);
+        }
+
+        .topic-4 .role {
+            background: rgba(243, 156, 18, 0.2);
+            color: #f39c12;
+            border: 1px solid rgba(243, 156, 18, 0.3);
+        }
+
+        .topic-4 .topic-body {
+            background: #1a1208;
+        }
+
+        .topic-4 .subtask-title .num {
+            background: rgba(243, 156, 18, 0.2);
+            color: #f39c12;
+        }
+
+        .topic-4 .output-item {
+            background: rgba(243, 156, 18, 0.15);
+            border: 1px solid rgba(243, 156, 18, 0.25);
+        }
+
+        /* Flow diagram */
+        .flow-section {
+            margin-top: 40px;
+            padding: 30px;
+            background: rgba(255, 255, 255, 0.02);
+            border-radius: 16px;
+            border: 1px solid rgba(255, 255, 255, 0.06);
+        }
+
+        .flow-title {
+            font-size: 16px;
+            font-weight: 700;
+            color: #fff;
+            margin-bottom: 24px;
+            text-align: center;
+        }
+
+        .flow-diagram {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0;
+            flex-wrap: wrap;
+            padding: 20px 0;
+        }
+
+        .flow-node {
+            padding: 12px 20px;
+            border-radius: 12px;
+            font-size: 13px;
+            font-weight: 600;
+            text-align: center;
+            min-width: 140px;
+            line-height: 1.4;
+        }
+
+        .flow-arrow {
+            font-size: 24px;
+            color: #64ffda;
+            padding: 0 8px;
+        }
+
+        .flow-arrow-down {
+            font-size: 24px;
+            color: #64ffda;
+            text-align: center;
+            padding: 8px 0;
+        }
+
+        .flow-node-1 {
+            background: linear-gradient(135deg, #667eea, #764ba2);
+            color: #fff;
+        }
+
+        .flow-node-2 {
+            background: linear-gradient(135deg, #00b4d8, #0077b6);
+            color: #fff;
+        }
+
+        .flow-node-3 {
+            background: linear-gradient(135deg, #2ecc71, #27ae60);
+            color: #fff;
+        }
+
+        .flow-node-4 {
+            background: linear-gradient(135deg, #f39c12, #e67e22);
+            color: #fff;
+        }
+
+        /* Feedback loop */
+        .feedback-row {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0;
+            margin-top: 12px;
+            flex-wrap: wrap;
+        }
+
+        .feedback-node {
+            padding: 8px 16px;
+            border-radius: 8px;
+            font-size: 11px;
+            background: rgba(255, 215, 0, 0.1);
+            border: 1px solid rgba(255, 215, 0, 0.3);
+            color: #ffd700;
+        }
+
+        .feedback-arrow {
+            font-size: 16px;
+            color: #ffd700;
+            padding: 0 6px;
+        }
+
+        /* Unit section */
+        .unit-section {
+            margin-top: 12px;
+            padding: 10px 14px;
+            background: rgba(255, 255, 255, 0.03);
+            border-radius: 8px;
+            border-left: 3px solid rgba(255, 255, 255, 0.15);
+        }
+
+        .unit-label {
+            font-size: 11px;
+            color: #8892b0;
+            font-weight: 600;
+            margin-bottom: 4px;
+            letter-spacing: 1px;
+        }
+
+        .unit-value {
+            font-size: 12px;
+            color: #ccd6f6;
+        }
+
+        /* Legend */
+        .legend {
+            margin-top: 30px;
+            padding: 20px;
+            background: rgba(255, 255, 255, 0.02);
+            border-radius: 12px;
+            border: 1px solid rgba(255, 255, 255, 0.06);
+            display: flex;
+            flex-wrap: wrap;
+            gap: 20px;
+            justify-content: center;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 12px;
+            color: #8892b0;
+        }
+
+        .legend-dot {
+            width: 12px;
+            height: 12px;
+            border-radius: 3px;
+        }
+
+        @media (max-width: 768px) {
+            .subtasks {
+                grid-template-columns: 1fr;
+            }
+
+            .flow-diagram {
+                flex-direction: column;
+            }
+
+            .flow-arrow {
+                transform: rotate(90deg);
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>全球地理信息智能框架及服务系统研发</h1>
+        <p class="subtitle">课题1~4关系思维导图 &nbsp;|&nbsp; "一基座 + 三应用"（1+3）总体架构 &nbsp;|&nbsp; 项目周期：2026-2028</p>
+
+        <!-- Project Core -->
+        <div class="project-core">
+            <h2>项目总体目标</h2>
+            <p style="font-size: 13px; color: rgba(255,255,255,0.85); margin-top: 6px; line-height: 1.6;">
+                构建开放、安全、普惠的全球地理信息智能框架（GeoNexus），<br>
+                服务联合国全球地理信息知识与创新中心（UN-GGKIC），<br>
+                支撑全球可持续发展目标（SDGs）监测评估与能力建设
+            </p>
+            <span class="arch">1个核心智能框架底座 + 3大关键应用服务系统</span>
+        </div>
+
+        <!-- Relationship indicators -->
+        <div class="relationship-bar">
+            <div class="rel-item"><span>课题1</span> → 提供底座支撑 → <span>课题2/3/4</span></div>
+            <div class="rel-item"><span>课题2</span> → 空间数据供给 → <span>课题3</span></div>
+            <div class="rel-item"><span>课题2/3</span> → 知识素材汇聚 → <span>课题4</span></div>
+            <div class="rel-item"><span>课题2/3/4</span> → 反馈优化 → <span>课题1</span></div>
+        </div>
+
+        <!-- Topics -->
+        <div class="topics-grid">
+
+            <!-- Topic 1 -->
+            <div class="topic-card topic-1">
+                <div class="topic-header">
+                    <div class="topic-number">1</div>
+                    <div class="topic-header-text">
+                        <h3>全球地理信息智能框架研发与集成</h3>
+                        <span class="role">核心底座 / 顶层设计与共性技术支撑</span>
+                        <p class="brief">构建GeoNexus开放协议生态，研发GeoMCP协议、GeoCard语义体系、零信任安全网关、弹性算力调度与低代码智能编排环境，为上层三大应用系统提供统一的技术底座。</p>
+                    </div>
+                </div>
+                <div class="topic-body">
+                    <div class="subtasks">
+                        <div class="subtask">
+                            <div class="subtask-title">
+                                <span class="num">1</span>
+                                地理空间数据和模型交互标准化研究
+                            </div>
+                            <div class="subtask-desc">
+                                研发GeoMCP协议栈（握手层/控制层/数据层/事件层），构建GeoCard语义基础设施（数据卡片、模型卡片、Skill卡片等），建立联邦式GeoNode协同体系，实现计算下推与零数据复制交互。
+                            </div>
+                            <div class="subtask-outputs">
+                                <span class="output-tag">GeoMCP协议规范</span>
+                                <span class="output-tag">GeoCard语义体系</span>
+                                <span class="output-tag">联邦式GeoNode</span>
+                                <span class="output-tag">跨平台通信套件</span>
+                            </div>
+                        </div>
+                        <div class="subtask">
+                            <div class="subtask-title">
+                                <span class="num">2</span>
+                                默认安全体系与跨域合规协作技术
+                            </div>
+                            <div class="subtask-desc">
+                                融合零信任架构（ZTA）与数据中心安全（DCS），研发空间法律规则本体库、自动合规核验引擎、隐私增强计算（MPC/SMPC）、动态权限与数据水印技术，实现"数据可用不可见"。
+                            </div>
+                            <div class="subtask-outputs">
+                                <span class="output-tag">零信任安全网关</span>
+                                <span class="output-tag">合规核验引擎</span>
+                                <span class="output-tag">GeoTrust信誉治理</span>
+                                <span class="output-tag">伦理准则规范</span>
+                            </div>
+                        </div>
+                        <div class="subtask">
+                            <div class="subtask-title">
+                                <span class="num">3</span>
+                                低代码智能开发环境与公共产品共享生态
+                            </div>
+                            <div class="subtask-desc">
+                                构建GeoAgent双智能体编排引擎（Data Agent + Code Agent），研发自然语言与地图双向交互前端系统、可视化工作流编排器、Serverless弹性算力调度，建立GeoCode-Eval评测基准与开源社区。
+                            </div>
+                            <div class="subtask-outputs">
+                                <span class="output-tag">智能框架前端系统</span>
+                                <span class="output-tag">智能体系统</span>
+                                <span class="output-tag">低代码组件库</span>
+                                <span class="output-tag">开源社区门户</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="outputs-section">
+                        <div class="outputs-label">主要成果</div>
+                        <div class="outputs-list">
+                            <span class="output-item">全球地理信息智能框架系统（建成版）</span>
+                            <span class="output-item">GeoMCP协议（最终版/国际标准草案）</span>
+                            <span class="output-item">零信任主权协同安全网关</span>
+                            <span class="output-item">低代码智能开发环境与共享生态</span>
+                            <span class="output-item">《全球地理信息协同服务标准与协议体系》规范</span>
+                        </div>
+                    </div>
+                    <div class="unit-section">
+                        <div class="unit-label">拟建设单位</div>
+                        <div class="unit-value">UN-GGKIC（联合国全球地理信息知识与创新中心）+ 实验室（联合全球科研机构与企业）</div>
+                    </div>
+                    <div class="connections">
+                        <div class="connections-label">课题间输出关系</div>
+                        <div class="connection-item">向课题2/3/4统一输出：GeoMCP协议规范、零信任安全网关、低代码编排环境、弹性算力调度接口、统一门户集成规范</div>
+                        <div class="connection-item">接收课题2/3/4的反馈：适配日志、权限冲突记录、性能瓶颈数据，用于迭代优化框架底座</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Topic 2 -->
+            <div class="topic-card topic-2">
+                <div class="topic-header">
+                    <div class="topic-number">2</div>
+                    <div class="topic-header-text">
+                        <h3>地球观测卫星智能服务系统研发</h3>
+                        <span class="role">应用系统一 / 全球空间感知能力普惠化</span>
+                        <p class="brief">依托底座框架，建立全球卫星资源互联协议与动态知识库，研发卫星检索、智能匹配、订购分发、影像处理与场景化智能体，实现从需求到数据获取的全自动化服务。</p>
+                    </div>
+                </div>
+                <div class="topic-body">
+                    <div class="subtasks">
+                        <div class="subtask">
+                            <div class="subtask-title">
+                                <span class="num">1</span>
+                                卫星资源互联与知识库构建
+                            </div>
+                            <div class="subtask-desc">
+                                建立覆盖全球400+颗卫星的统一互联协议与元数据模型，研发卫星资源后台管理系统、资源知识库与星历数据库、卫星实时轨道可视化系统（SGP4/SDP4轨道预报）。
+                            </div>
+                            <div class="subtask-outputs">
+                                <span class="output-tag">卫星资源集成管理工具箱</span>
+                                <span class="output-tag">全球对地观测卫星元数据库</span>
+                                <span class="output-tag">后台管理系统</span>
+                                <span class="output-tag">实时轨道可视化系统</span>
+                            </div>
+                        </div>
+                        <div class="subtask">
+                            <div class="subtask-title">
+                                <span class="num">2</span>
+                                卫星资源智能匹配与处理
+                            </div>
+                            <div class="subtask-desc">
+                                建设卫星资源交易市场、遥感影像空间检索系统（支持地图圈选/行政区划/多边形等检索），构建任务解析与资源需求匹配引擎（自然语言→结构化需求），研发云原生影像智能处理工具箱。
+                            </div>
+                            <div class="subtask-outputs">
+                                <span class="output-tag">遥感卫星智能服务工具箱</span>
+                                <span class="output-tag">卫星资源交易市场</span>
+                                <span class="output-tag">影像空间检索系统</span>
+                                <span class="output-tag">云原生影像处理工具箱</span>
+                            </div>
+                        </div>
+                        <div class="subtask">
+                            <div class="subtask-title">
+                                <span class="num">3</span>
+                                场景化智能体与开放服务构建
+                            </div>
+                            <div class="subtask-desc">
+                                面向灾害应急、农业监测、森林保护、水资源管理、生态环境监测等典型场景研发智能体，建设卫星领域知识库系统，封装标准化开放API与服务编排接口。
+                            </div>
+                            <div class="subtask-outputs">
+                                <span class="output-tag">场景化智能体工具包</span>
+                                <span class="output-tag">卫星领域知识库系统</span>
+                                <span class="output-tag">开放API服务</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="outputs-section">
+                        <div class="outputs-label">主要成果</div>
+                        <div class="outputs-list">
+                            <span class="output-item">地球观测卫星智能服务系统（建成版，集成400+颗卫星）</span>
+                            <span class="output-item">《全球对地观测卫星元数据》数据库</span>
+                            <span class="output-item">变化检测/趋势预测/智能解译智能体</span>
+                            <span class="output-item">软件著作权1项</span>
+                        </div>
+                    </div>
+                    <div class="unit-section">
+                        <div class="unit-label">拟建设单位</div>
+                        <div class="unit-value">UN-GGKIC + 实验室（联合全球科研机构与企业）</div>
+                    </div>
+                    <div class="connections">
+                        <div class="connections-label">课题间输出关系</div>
+                        <div class="connection-item">依托课题1：使用GeoMCP协议、资源注册机制、地理资产架构、身份认证、服务治理能力</div>
+                        <div class="connection-item">向课题3输出：遥感影像产品、专题数据产品、卫星覆盖与时空完整性信息、数据质量报告</div>
+                        <div class="connection-item">向课题4输出：卫星智能服务操作流程、场景化智能体工作流、成功任务案例（案例性知识）</div>
+                        <div class="connection-item">向课题1反馈：卫星资源接入适配日志、多源数据互操作异常记录</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Topic 3 -->
+            <div class="topic-card topic-3">
+                <div class="topic-header">
+                    <div class="topic-number">3</div>
+                    <div class="topic-header-text">
+                        <h3>全球可持续发展评价服务系统研发</h3>
+                        <span class="role">应用系统二 / SDG监测评估与决策支持</span>
+                        <p class="brief">聚焦SDGs监测评价，研发多源数据融合、可视化评估、情景模拟与决策推演工具，构建"数据融合-指标计算-情景模拟-诊断报告"完整决策闭环，支撑发展中国家科学落实2030议程。</p>
+                    </div>
+                </div>
+                <div class="topic-body">
+                    <div class="subtasks">
+                        <div class="subtask">
+                            <div class="subtask-title">
+                                <span class="num">1</span>
+                                多源数据融合与多维分析引擎研发
+                            </div>
+                            <div class="subtask-desc">
+                                开发多协议数据接入适配器，研发统计数据空间化算法（地理加权回归+集成学习降尺度至1km网格），建立FAIR四维数据质量评估体系（完整性/一致性/时效性/空间精度），内嵌差分隐私与联邦学习安全模块。
+                            </div>
+                            <div class="subtask-outputs">
+                                <span class="output-tag">评估监测工具箱</span>
+                                <span class="output-tag">多源数据融合引擎</span>
+                                <span class="output-tag">数据质量评估体系</span>
+                                <span class="output-tag">示范国家应用数据库</span>
+                            </div>
+                        </div>
+                        <div class="subtask">
+                            <div class="subtask-title">
+                                <span class="num">2</span>
+                                可视化评估与互操作平台研发
+                            </div>
+                            <div class="subtask-desc">
+                                开发SDG分析算子库（15+标准化模块），构建可视化工作流编排器与结构化案例库（知识图谱驱动），研发国别对标仪表盘与WebGL高性能矢量瓦片渲染引擎（MapLibre GL + Deck.gl）。
+                            </div>
+                            <div class="subtask-outputs">
+                                <span class="output-tag">全球可持续发展评价系统V1.0</span>
+                                <span class="output-tag">SDG动态仪表盘</span>
+                                <span class="output-tag">工作流构建器</span>
+                                <span class="output-tag">对标与互操作平台</span>
+                            </div>
+                        </div>
+                        <div class="subtask">
+                            <div class="subtask-title">
+                                <span class="num">3</span>
+                                模拟推演与决策支持系统研发
+                            </div>
+                            <div class="subtask-desc">
+                                构建系统动力学SDG情景模拟引擎（人口/经济/资源/环境/社会五大子系统），耦合NSGA-II/III多目标优化算法，开发推演一张图仪表板与智能报告自动生成引擎（模板+NLG+LLM三级混合）。
+                            </div>
+                            <div class="subtask-outputs">
+                                <span class="output-tag">SDG情景模拟引擎</span>
+                                <span class="output-tag">推演一张图仪表板</span>
+                                <span class="output-tag">智能报告生成引擎</span>
+                                <span class="output-tag">项目影响力追踪系统</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="outputs-section">
+                        <div class="outputs-label">主要成果</div>
+                        <div class="outputs-list">
+                            <span class="output-item">全球可持续发展评价与服务系统（建成版）</span>
+                            <span class="output-item">支持20+国家SDG监测与决策推演</span>
+                            <span class="output-item">示范国家应用数据库（15+国家）</span>
+                            <span class="output-item">国别SDG诊断报告</span>
+                            <span class="output-item">软件著作权1项</span>
+                        </div>
+                    </div>
+                    <div class="unit-section">
+                        <div class="unit-label">拟建设单位</div>
+                        <div class="unit-value">UN-GGKIC + 实验室（联合全球科研机构与企业）</div>
+                    </div>
+                    <div class="connections">
+                        <div class="connections-label">课题间输出关系</div>
+                        <div class="connection-item">依托课题1：使用低代码编排环境、零信任安全网关、弹性算力调度</div>
+                        <div class="connection-item">依托课题2：接收遥感影像产品、专题数据产品、卫星覆盖信息、数据质量报告作为空间数据底盘</div>
+                        <div class="connection-item">向课题4输出：SDGs评价模型方法文档、国别评估报告、情景推演方案（结论性知识与方法论）</div>
+                        <div class="connection-item">向课题1反馈：跨域数据共享权限冲突记录、访问失败日志</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Topic 4 -->
+            <div class="topic-card topic-4">
+                <div class="topic-header">
+                    <div class="topic-number">4</div>
+                    <div class="topic-header-text">
+                        <h3>地理信息知识库与远程学习系统研发</h3>
+                        <span class="role">应用系统三 / 知识共享与能力建设</span>
+                        <p class="brief">围绕"知识如何转化为能力"，构建结构化知识图谱与远程学习系统，融合众包更新与个性化推荐，实现知识整合、在线学习、培训认证和社群交流一体化，赋能发展中国家跨越"智能鸿沟"。</p>
+                    </div>
+                </div>
+                <div class="topic-body">
+                    <div class="subtasks">
+                        <div class="subtask">
+                            <div class="subtask-title">
+                                <span class="num">1</span>
+                                地理信息知识服务模式研究与体系构建
+                            </div>
+                            <div class="subtask-desc">
+                                构建情境-系统-用户三位一体知识服务框架（呈现/检索/问答/推理/协同五级加工深度），建立"概念-方法-工具-案例-场景"五维关联知识图谱模型（Neo4j），研发基于知识图谱的智能检索与结构化问答。
+                            </div>
+                            <div class="subtask-outputs">
+                                <span class="output-tag">知识可视-搜索-问答-推理工具箱</span>
+                                <span class="output-tag">地理信息知识图谱</span>
+                                <span class="output-tag">IGIF案例库</span>
+                                <span class="output-tag">知识图谱可视化漫游组件</span>
+                            </div>
+                        </div>
+                        <div class="subtask">
+                            <div class="subtask-title">
+                                <span class="num">2</span>
+                                情景化智能学习模块设计研发
+                            </div>
+                            <div class="subtask-desc">
+                                设计"基础认知-专业方法-综合应用"三级课程体系，研发个性化学习路径动态匹配机制（协同过滤+知识追踪），围绕UN-IGIF/城市治理/防灾减灾等场景设计情景化任务，构建虚拟仿真实训环境。
+                            </div>
+                            <div class="subtask-outputs">
+                                <span class="output-tag">远程学习工具箱</span>
+                                <span class="output-tag">在线学习门户</span>
+                                <span class="output-tag">分层课程体系</span>
+                                <span class="output-tag">虚拟实训环境</span>
+                            </div>
+                        </div>
+                        <div class="subtask">
+                            <div class="subtask-title">
+                                <span class="num">3</span>
+                                知识众包与长效运营模式研究
+                            </div>
+                            <div class="subtask-desc">
+                                建立标准化案例提交与审核流程（提交-审核-发布-修订闭环），构建专家评议+多方交叉校验内容治理机制，搭建线上研讨与专题交流社群，探索"基础免费+增值支持"可持续运营模式。
+                            </div>
+                            <div class="subtask-outputs">
+                                <span class="output-tag">知识众包与运营平台</span>
+                                <span class="output-tag">学习社群交流机制</span>
+                                <span class="output-tag">长效运营模式方案</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="outputs-section">
+                        <div class="outputs-label">主要成果</div>
+                        <div class="outputs-list">
+                            <span class="output-item">全球地理信息知识与远程学习服务系统（建成版）</span>
+                            <span class="output-item">知识图谱（100万+实体）</span>
+                            <span class="output-item">UN-IGIF培训课程体系</span>
+                            <span class="output-item">累计培训学员500+人</span>
+                            <span class="output-item">软件著作权2项</span>
+                        </div>
+                    </div>
+                    <div class="unit-section">
+                        <div class="unit-label">拟建设单位</div>
+                        <div class="unit-value">UN-GGKIC + 实验室（联合全球科研机构与企业）</div>
+                    </div>
+                    <div class="connections">
+                        <div class="connections-label">课题间输出关系</div>
+                        <div class="connection-item">依托课题1：使用GeoMCP协议、平台操作方法、智能框架使用指南（过程性知识）</div>
+                        <div class="connection-item">依托课题2：接收卫星智能服务操作流程、场景化智能体工作流、成功任务案例</div>
+                        <div class="connection-item">依托课题3：接收SDGs评价模型方法、国别评估报告、情景推演方案（结论性知识）</div>
+                        <div class="connection-item">向课题1反馈：知识检索与学习任务中的性能瓶颈、接口调用统计数据</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Inter-topic Flow Diagram -->
+        <div class="flow-section">
+            <div class="flow-title">课题间数据流与协同关系</div>
+            <div class="flow-diagram">
+                <div class="flow-node flow-node-1">课题1<br><small>智能框架底座</small></div>
+                <div class="flow-arrow">→</div>
+                <div class="flow-node flow-node-2">课题2<br><small>卫星智能服务</small></div>
+                <div class="flow-arrow">→</div>
+                <div class="flow-node flow-node-3">课题3<br><small>SDG评价服务</small></div>
+                <div class="flow-arrow">→</div>
+                <div class="flow-node flow-node-4">课题4<br><small>知识与学习</small></div>
+            </div>
+            <div class="feedback-row">
+                <div class="feedback-node">课题2 反馈：适配日志、互操作异常</div>
+                <div class="feedback-arrow">←</div>
+                <div class="feedback-node" style="border-color: rgba(102,126,234,0.4); background: rgba(102,126,234,0.1); color: #667eea;">课题1 迭代优化</div>
+                <div class="feedback-arrow">←</div>
+                <div class="feedback-node">课题3 反馈：权限冲突、访问失败</div>
+                <div class="feedback-arrow">←</div>
+                <div class="feedback-node">课题4 反馈：性能瓶颈、调用统计</div>
+            </div>
+            <div style="text-align: center; margin-top: 16px;">
+                <div style="display: inline-flex; gap: 16px; flex-wrap: wrap; justify-content: center;">
+                    <div style="font-size: 11px; color: #64ffda;">
+                        <span style="font-weight: 600;">课题1→2/3/4：</span>协议规范 | 安全网关 | 编排环境 | 算力调度 | 门户集成
+                    </div>
+                    <div style="font-size: 11px; color: #00b4d8;">
+                        <span style="font-weight: 600;">课题2→3：</span>遥感产品 | 专题数据 | 覆盖信息 | 质量报告
+                    </div>
+                </div>
+                <div style="display: inline-flex; gap: 16px; flex-wrap: wrap; justify-content: center; margin-top: 8px;">
+                    <div style="font-size: 11px; color: #2ecc71;">
+                        <span style="font-weight: 600;">课题2/3→4：</span>操作指南 | 服务流程 | 案例 | 评价模型 | 诊断报告
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Legend -->
+        <div class="legend">
+            <div class="legend-item">
+                <div class="legend-dot" style="background: linear-gradient(135deg, #667eea, #764ba2);"></div>
+                课题1：核心底座（框架+协议+安全+算力）
+            </div>
+            <div class="legend-item">
+                <div class="legend-dot" style="background: linear-gradient(135deg, #00b4d8, #0077b6);"></div>
+                课题2：应用系统一（卫星遥感服务）
+            </div>
+            <div class="legend-item">
+                <div class="legend-dot" style="background: linear-gradient(135deg, #2ecc71, #27ae60);"></div>
+                课题3：应用系统二（SDG评价决策）
+            </div>
+            <div class="legend-item">
+                <div class="legend-dot" style="background: linear-gradient(135deg, #f39c12, #e67e22);"></div>
+                课题4：应用系统三（知识学习培训）
+            </div>
+            <div class="legend-item">
+                <div class="legend-dot" style="background: #ffd700;"></div>
+                反馈回路（应用优化底座）
+            </div>
+        </div>
+    </div>
+</body>
+</html>

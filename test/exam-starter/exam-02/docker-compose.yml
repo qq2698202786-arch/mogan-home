@@ -1,0 +1,60 @@
+version: "3.8"
+
+services:
+  worker_1:
+    build: ./worker
+    ports:
+      - "5001:5000"
+    restart: always
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/health')"]
+      interval: 5s
+      retries: 5
+
+  worker_2:
+    build: ./worker
+    ports:
+      - "5002:5000"
+    restart: always
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/health')"]
+      interval: 5s
+      retries: 5
+
+  worker_3:
+    build: ./worker
+    ports:
+      - "5003:5000"
+    restart: always
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/health')"]
+      interval: 5s
+      retries: 5
+
+  worker_4:
+    build: ./worker
+    ports:
+      - "5004:5000"
+    restart: always
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/health')"]
+      interval: 5s
+      retries: 5
+
+  scheduler:
+    build: ./scheduler
+    depends_on:
+      - worker_1
+      - worker_2
+      - worker_3
+      - worker_4
+    volumes:
+      - ./output:/app/output
+
+  # 测试容器
+  test:
+    build: ./test
+    depends_on:
+      - scheduler
+    profiles:
+      - test
