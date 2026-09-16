@@ -11,14 +11,15 @@
 
 | 组件 | 用例数 | 结果 | 命令 |
 |------|--------|------|------|
-| GeoNexus-SDK | **493** | ✅ 492 通过 / 1 跳过 / **0 失败** | `cd mvp && pytest tests/` |
+| GeoNexus-SDK | **459** | ✅ 458 通过 / 1 跳过 / **0 失败** | `cd mvp && pytest tests/` |
+| **GeoKG**（独立包） | **34** | ✅ 34 通过 / **0 失败** | `cd tmp/geokg-repo && pytest tests/` |
 | 执行面 (execution-plane) | **28** | ✅ 28 通过 / **0 失败** | `pytest geonexus-execution-plane/tests/` |
 | Java mgbackend | **12** | ✅ 12 通过 / **0 失败** | `mvn test` |
 | **合计** | **533** | **0 失败** | |
 
-> 本轮修复前 SDK 有 25 个 collection error，现已全部清零。
+> 459 + 34 = 493，与拆分前的 SDK 总数完全一致——拆分只移动了归属，没有丢测试。
 >
-> **Python 3.12 复测**：SDK 493 用例 489 通过 / 4 跳过 / 0 失败；执行面 28/28 全通过。
+> **Python 3.12 复测**：SDK 489 通过 / 4 跳过 / 0 失败；执行面 28/28 全通过。
 > 4 个跳过分属 `cryptography`（RS256）与 `mcp`，二者在 macOS x86_64 + Python 3.12 上无预编译 wheel，
 > 已改为 `skipif` 显式跳过而非报错，详见 §3.4。
 >
@@ -27,6 +28,24 @@
 > 报 "file not found"（假失败）；执行面测试还依赖包已被 `pip install -e`。
 > 现由 `mvp/tests/conftest.py`（chdir 到包根）与 `geonexus-execution-plane/tests/conftest.py`
 > （把 `src/` 加入 `sys.path`）保证任意目录、任意安装状态下结果一致。
+
+### 1.1.1 三层仓库 / 包边界（本轮重构）
+
+原先 GeoKG 的**领域数据混在 SDK 包内**（`geonexus/geokg/`），导致数据集更新会牵动
+SDK 版本，且 SDK 无法脱离数据集独立安装。现按「机制 vs 内容」切开：
+
+| 层 | 位置 | 内容 |
+|----|------|------|
+| `geonexus.kg` | **SDK** 仓库 | 图原语（`KnowledgeGraph`/`KGEntity`/`KGRelation`）+ `storage.py`（gzip/NDJSON/增量追加）+ `neo4j_store.py` |
+| `GeoKG` | **独立新仓库** | `reference_data.py`、`gazetteer.py`、`admin1_global.py`、`ingest.py`（13 个 `ingest_*`） |
+| — | 依赖方向 | `geokg ──单向──▶ geonexus.kg` + `geonexus.adapters.osm` |
+
+**反向依赖为零**：SDK 不导入 `geokg`，因此可独立安装；领域数据可独立版本化。
+已在 `tmp/sdk-repo` 中验证：`src/` 与 `tests/` 内无任何 `geokg` 引用。
+
+测试按归属同步拆分：`test_geokg_storage.py → tests/test_kg_storage.py`（SDK 存储），
+`test_geokg_ingest.py → GeoKG 仓库 tests/`（领域摄入）。
+
 
 ### 1.2 KPI 达成情况
 
