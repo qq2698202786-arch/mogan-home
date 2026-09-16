@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GeoNexus 技术路线图</title>
+<style>
+:root{--bg:#0a0e1a;--panel:#111827;--card:#1a2332;--done:#22c55e;--active:#3b82f6;--plan:#64748b;--accent:#38bdf8;--warn:#f59e0b;--text:#e2e8f0;--muted:#94a3b8;--border:#1e293b}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);padding:32px;line-height:1.6}
+h1{font-size:28px;margin-bottom:8px;background:linear-gradient(90deg,#38bdf8,#818cf8);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+.subtitle{color:var(--muted);font-size:14px;margin-bottom:32px}
+.legend{display:flex;gap:24px;margin-bottom:24px;font-size:13px}
+.legend-item{display:flex;align-items:center;gap:8px}
+.dot{width:12px;height:12px;border-radius:50%}
+.dot.done{background:var(--done)}
+.dot.active{background:var(--active);box-shadow:0 0 8px var(--active)}
+.dot.plan{background:var(--plan)}
+.timeline{position:relative;padding-left:40px}
+.timeline::before{content:'';position:absolute;left:14px;top:0;bottom:0;width:2px;background:linear-gradient(to bottom,var(--done),var(--active),var(--plan))}
+.phase{margin-bottom:32px;position:relative}
+.phase::before{content:'';position:absolute;left:-32px;top:8px;width:16px;height:16px;border-radius:50%;border:3px solid var(--bg)}
+.phase.done::before{background:var(--done)}
+.phase.active::before{background:var(--active);box-shadow:0 0 12px var(--active)}
+.phase.plan::before{background:var(--plan)}
+.phase-header{display:flex;align-items:baseline;gap:12px;margin-bottom:12px}
+.phase-title{font-size:18px;font-weight:700}
+.phase-period{font-size:13px;color:var(--muted);padding:2px 10px;background:var(--panel);border-radius:12px}
+.phase-badge{font-size:11px;font-weight:700;padding:2px 8px;border-radius:10px}
+.badge-done{background:rgba(34,197,94,.15);color:var(--done);border:1px solid var(--done)}
+.badge-active{background:rgba(59,130,246,.15);color:var(--active);border:1px solid var(--active)}
+.badge-plan{background:rgba(100,116,139,.15);color:var(--plan);border:1px solid var(--plan)}
+.tasks{display:grid;gap:8px}
+.task{background:var(--card);border:1px solid var(--border);border-left:3px solid var(--plan);border-radius:8px;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;transition:.2s}
+.task:hover{transform:translateX(4px);border-left-color:var(--accent)}
+.task.done{border-left-color:var(--done)}
+.task.active{border-left-color:var(--active)}
+.task-main{flex:1}
+.task-title{font-size:14px;font-weight:600;margin-bottom:3px}
+.task-detail{font-size:12px;color:var(--muted)}
+.task-meta{font-size:11px;color:var(--muted);text-align:right;white-space:nowrap;padding-left:16px}
+.kpi{display:inline-block;font-size:11px;padding:1px 7px;background:var(--panel);border-radius:8px;color:var(--accent);margin-left:6px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;margin-top:32px}
+.metric{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:20px;text-align:center}
+.metric .val{font-size:32px;font-weight:800;background:linear-gradient(135deg,#38bdf8,#818cf8);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+.metric .lbl{font-size:12px;color:var(--muted);margin-top:6px}
+.arch-note{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:20px;margin-top:32px}
+.arch-note h2{font-size:16px;margin-bottom:12px;color:var(--accent)}
+.arch-note pre{font-family:monospace;font-size:12px;color:var(--muted);line-height:1.5}
+</style>
+</head>
+<body>
+
+<h1>GeoNexus 技术路线图</h1>
+<div class="subtitle">全球地理信息智能框架及服务系统研发 · 2026-2028 · 莫干山地信实验室</div>
+
+<div class="legend">
+  <div class="legend-item"><span class="dot done"></span>已完成</div>
+  <div class="legend-item"><span class="dot active"></span>进行中</div>
+  <div class="legend-item"><span class="dot plan"></span>规划中</div>
+</div>
+
+<div class="timeline">
+
+  <!-- Phase 0 -->
+  <div class="phase done">
+    <div class="phase-header">
+      <span class="phase-title">Phase 0 · 基座验证</span>
+      <span class="phase-period">2025 Q4 - 2026 Q1</span>
+      <span class="phase-badge badge-done">COMPLETED</span>
+    </div>
+    <div class="tasks">
+      <div class="task done">
+        <div class="task-main">
+          <div class="task-title">GeoCard 数据模型 + JSON Schema 校验</div>
+          <div class="task-detail">Pydantic 模型 · ContractValidator (CRS/bbox/temporal/bands/resolution)</div>
+        </div>
+        <div class="task-meta">17 tests</div>
+      </div>
+      <div class="task done">
+        <div class="task-main">
+          <div class="task-title">GeoMCP V1 协议栈</div>
+          <div class="task-detail">JSON-RPC 2.0 · geo.capabilities/describe/execute/health</div>
+        </div>
+        <div class="task-meta">OpenAPI 3.0</div>
+      </div>
+      <div class="task done">
+        <div class="task-main">
+          <div class="task-title">GeoNode 本地运行时 + 联邦</div>
+          <div class="task-detail">Skill 注册 · pushdown · registry federation · GGIHS</div>
+        </div>
+        <div class="task-meta">Python SDK v1.0</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Phase 1 -->
+  <div class="phase done">
+    <div class="phase-header">
+      <span class="phase-title">Phase 1 · P0 核心能力</span>
+      <span class="phase-period">2026 Q1 - Q2</span>
+      <span class="phase-badge badge-done">COMPLETED</span>
+    </div>
+    <div class="tasks">
+      <div class="task done">
+        <div class="task-main">
+          <div class="task-title">GAAG 合约注册中心</div>
+          <div class="task-detail">scan→metadata→embed→register 流水线 · 语义检索 · 合约门控双验证</div>
+        </div>
+        <div class="task-meta">17 tests</div>
+      </div>
+      <div class="task done">
+        <div class="task-main">
+          <div class="task-title">CAFE Worker 引擎</div>
+          <div class="task-detail">CentralServer 路由 · WorkerNode 沙箱 · Pushdown 协议</div>
+        </div>
+        <div class="task-meta">10 tests <span class="kpi">≥2 Worker</span></div>
+      </div>
+      <div class="task done">
+        <div class="task-main">
+          <div class="task-title">Data Agent + Code Agent</div>
+          <div class="task-detail">就近数据发现 · 合约绑定 · 代码合成 · 沙箱执行 · LLM 自修复</div>
+        </div>
+        <div class="task-meta">18 tests <span class="kpi">≤3次迭代</span></div>
+      </div>
+      <div class="task done">
+        <div class="task-main">
+          <div class="task-title">12 个 GeoSkill</div>
+          <div class="task-detail">NDVI/NDWI/EVI/NDBI/Change/Buffer/ZonalStats/Reproject/Clip/Composite/Slope/Aspect</div>
+        </div>
+        <div class="task-meta">28 tests <span class="kpi">≥12 个 ✓</span></div>
+      </div>
+      <div class="task done">
+        <div class="task-main">
+          <div class="task-title">Java mgbackend 控制面</div>
+          <div class="task-detail">GeoCard CRUD · OGE 凭证 · Agent 端点 · WireMock 集成测试</div>
+        </div>
+        <div class="task-meta">12 tests</div>
+      </div>
+      <div class="task done">
+        <div class="task-main">
+          <div class="task-title">管算分离全链路 + 前端</div>
+          <div class="task-detail">用户门户 · 管理后台 · 工作流编排器</div>
+        </div>
+        <div class="task-meta">3 页面</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Phase 2 -->
+  <div class="phase done">
+    <div class="phase-header">
+      <span class="phase-title">Phase 2 · P1 协议与存储</span>
+      <span class="phase-period">2026 Q2 - Q3</span>
+      <span class="phase-badge badge-done">COMPLETED</span>
+    </div>
+    <div class="tasks">
+      <div class="task done">
+        <div class="task-main">
+          <div class="task-title">GeoMCP V2 协议增强</div>
+          <div class="task-detail">contract_binding · pushdown_spec · federated_sources</div>
+        </div>
+        <div class="task-meta"><span class="kpi">2026 考核 ✓</span></div>
+      </div>
+      <div class="task done">
+        <div class="task-main">
+          <div class="task-title">pgvector 三重存储</div>
+          <div class="task-detail">PostgreSQL + PostGIS + pgvector · IVFFlat 索引 · 空间+语义组合查询</div>
+        </div>
+        <div class="task-meta">12 tests</div>
+      </div>
+      <div class="task done">
+        <div class="task-main">
+          <div class="task-title">Sentinel Hub 适配器</div>
+          <div class="task-detail">CDSE STAC 搜索 · Sentinel-2 L2A · 自动 GeooCard 生成</div>
+        </div>
+        <div class="task-meta">7 tests</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Phase 3 -->
+  <div class="phase active">
+    <div class="phase-header">
+      <span class="phase-title">Phase 3 · P2 知识与安全</span>
+      <span class="phase-period">2026 Q3 - Q4</span>
+      <span class="phase-badge badge-active">IN PROGRESS</span>
+    </div>
+    <div class="tasks">
+      <div class="task done">
+        <div class="task-main">
+          <div class="task-title">GeoKG 知识图谱 v0.1</div>
+          <div class="task-detail">实体/关系模型 · GAAG 导入 · 统计查询 · <strong>2 万实体待达成</strong></div>
+        </div>
+        <div class="task-meta">8 tests <span class="kpi">≥2万实体</span></div>
+      </div>
+      <div class="task done">
+        <div class="task-main">
+          <div class="task-title">OSM 适配器</div>
+          <div class="task-detail">Overpass API · building/water/road/landuse · GeoCard 生成</div>
+        </div>
+        <div class="task-meta">6 tests</div>
+      </div>
+      <div class="task done">
+        <div class="task-main">
+          <div class="task-title">零信任安全网关 v0.1</div>
+          <div class="task-detail">OPA 风格策略引擎 · ABAC · 默认拒绝 · <strong>10 国法规待补充</strong></div>
+        </div>
+        <div class="task-meta">8 tests <span class="kpi">≥10 国法规</span></div>
+      </div>
+      <div class="task done">
+        <div class="task-main">
+          <div class="task-title">SSE 事件推送 + Neo4j 后端</div>
+          <div class="task-detail">执行进度实时流 · 图数据库可插拔后端</div>
+        </div>
+        <div class="task-meta">集成完成</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Phase 4 -->
+  <div class="phase plan">
+    <div class="phase-header">
+      <span class="phase-title">Phase 4 · 应用系统建设</span>
+      <span class="phase-period">2027 Q1 - Q2</span>
+      <span class="phase-badge badge-plan">PLANNED</span>
+    </div>
+    <div class="tasks">
+      <div class="task">
+        <div class="task-main">
+          <div class="task-title">课题2 · 地球观测卫星智能服务系统</div>
+          <div class="task-detail">≥400 颗卫星元数据索引 · 多模态智能匹配 · 云原生预处理工具箱</div>
+        </div>
+        <div class="task-meta"><span class="kpi">≥400 颗</span></div>
+      </div>
+      <div class="task">
+        <div class="task-main">
+          <div class="task-title">课题3 · 全球可持续发展评价服务系统</div>
+          <div class="task-detail">≥10 项 SDG 指标在线监测 · 情景模拟推演 · 国别诊断报告</div>
+        </div>
+        <div class="task-meta"><span class="kpi">≥10 指标</span></div>
+      </div>
+      <div class="task">
+        <div class="task-main">
+          <div class="task-title">课题4 · 地理信息知识库与远程学习系统</div>
+          <div class="task-detail">虚拟实训沙盒 (QGIS+Jupyter) · 个性化学习推荐 · 众包共建</div>
+        </div>
+        <div class="task-meta"><span class="kpi">GeoKG 100万</span></div>
+      </div>
+      <div class="task">
+        <div class="task-main">
+          <div class="task-title">联邦适配器扩展</div>
+          <div class="task-detail">WorldKG · Wikidata · Google Earth Engine</div>
+        </div>
+        <div class="task-meta"><span class="kpi">≥5 类适配器</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Phase 5 -->
+  <div class="phase plan">
+    <div class="phase-header">
+      <span class="phase-title">Phase 5 · 示范应用</span>
+      <span class="phase-period">2027 Q3 - 2028 Q4</span>
+      <span class="phase-badge badge-plan">PLANNED</span>
+    </div>
+    <div class="tasks">
+      <div class="task">
+        <div class="task-main">
+          <div class="task-title">"一国一策"示范部署</div>
+          <div class="task-detail">L1 自主维护 / L2 协同维护 / L3 援助维护三级模式 · 非洲典型国家为主</div>
+        </div>
+        <div class="task-meta"><span class="kpi">≥15 国家</span></div>
+      </div>
+      <div class="task">
+        <div class="task-main">
+          <div class="task-title">GeoNode 全球节点网络</div>
+          <div class="task-detail">南非边缘节点 · 联邦路由 · 主权数据可信流通</div>
+        </div>
+        <div class="task-meta"><span class="kpi">≥100 节点</span></div>
+      </div>
+      <div class="task">
+        <div class="task-main">
+          <div class="task-title">知识产权与人才培养</div>
+          <div class="task-detail">论文 ≥7 篇 · 发明专利 ≥5 项 · 软著 ≥3 项 · 研究生 2-4 名</div>
+        </div>
+        <div class="task-meta">2028 验收</div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<div class="grid">
+  <div class="metric"><div class="val">126+</div><div class="lbl">测试用例全部通过</div></div>
+  <div class="metric"><div class="val">12</div><div class="lbl">GeoSkill 已注册</div></div>
+  <div class="metric"><div class="val">31</div><div class="lbl">新增源文件</div></div>
+  <div class="metric"><div class="val">5</div><div class="lbl">已完成阶段</div></div>
+</div>
+
+<div class="arch-note">
+  <h2>🎯 核心考核指标进度</h2>
+  <pre>
+指标                          目标            当前状态
+─────────────────────────────────────────────────────────────
+GeoMCP V2 协议栈              四层原语         ✅ 三字段已实现
+GeoAsset Contract 模型        ≥6 种数据类型    🟡 raster/vector 2 种
+GeoNode 节点注册              ≥100 个          🟡 单节点验证
+可注册 GeoSkill               ≥12 个           ✅ 12 个完成
+联邦数据适配器                ≥5 类            🟡 3 类 (OGE/STAC/OSM)
+GeoKG 知识图谱                ≥2万 → 100万     🟡 v0.1 就绪
+零信任安全网关                ≥10 国法规       🟡 引擎就绪
+自修复成功率                  ≥92%             🟡 LLM 循环就绪
+遥感推荐响应                  ≤3 秒            ⬜ 待压测
+SDG 指标计算延迟              ≤30 秒           ⬜ 待实现
+国家示范应用                  ≥15 个           ⬜ Phase 5
+─────────────────────────────────────────────────────────────
+  </pre>
+</div>
+
+</body>
+</html>

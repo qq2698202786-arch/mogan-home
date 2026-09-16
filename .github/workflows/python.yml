@@ -1,0 +1,171 @@
+name: Python
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'mvp/**'
+      - 'geonexus-execution-plane/**'
+      - '.github/workflows/python.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'mvp/**'
+      - 'geonexus-execution-plane/**'
+      - '.github/workflows/python.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: python-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sdk:
+    name: SDK (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.10', '3.11', '3.12']
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: mvp/pyproject.toml
+
+      - name: Install GDAL system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gdal-bin libgdal-dev
+
+      - name: Install SDK with dev extras
+        working-directory: mvp
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Run SDK tests
+        working-directory: mvp
+        run: pytest tests/ -q --tb=short
+
+      - name: Upload coverage
+        if: matrix.python-version == '3.12'
+        working-directory: mvp
+        run: |
+          pip install coverage
+          coverage run -m pytest tests/ -q
+          coverage report --fail-under=70
+
+  execution-plane:
+    name: Execution Plane
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - name: Install GDAL system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gdal-bin libgdal-dev
+
+      - name: Install SDK and execution plane
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ./mvp
+          pip install -e ./geonexus-execution-plane
+          pip install pytest
+
+      - name: Run execution plane tests
+        working-directory: geonexus-execution-plane
+        run: pytest tests/ -q --tb=short
+
+  lint:
+    name: Lint & Type Check
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install tools
+        run: |
+          python -m pip install --upgrade pip
+          pip install ruff
+
+      - name: Ruff check (SDK)
+        working-directory: mvp
+        run: ruff check src/ tests/ --output-format=github
+
+      - name: Ruff check (execution plane)
+        working-directory: geonexus-execution-plane
+        run: ruff check src/ tests/ --output-format=github
+
+      - name: Ruff check (benchmark + verification scripts)
+        # The one-off document generators under scripts/ are out of scope.
+        run: >-
+          ruff check
+          scripts/benchmark.py
+          scripts/verify_tier1_kpis.py
+          scripts/verify_storage.py
+          scripts/verify_self_repair.py
+          --output-format=github
+
+  kpi:
+    name: KPI Verification
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install GDAL
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gdal-bin libgdal-dev
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ./mvp
+
+      - name: Run KPI verification
+        run: python scripts/verify_tier1_kpis.py
+
+      - name: Run storage verification
+        # Reads the graph that the KPI step just wrote to outputs/geokg.json.
+        run: python scripts/verify_storage.py
+
+      - name: Run self-repair loop verification
+        # Proves the repair loop reaches the >=92% target when a repairer is
+        # available, using the real LLMRepair path with a scripted transport.
+        # Needs no API key, so it is a valid CI gate.
+        run: python scripts/verify_self_repair.py
+
+      - name: Run performance benchmark
+        env:
+          PYTHONPATH: mvp/src:geonexus-execution-plane/src
+        run: |
+          pip install -e ./geonexus-execution-plane
+          # Informational: the self-repair KPI is expected to read low on CI,
+          # which has no LLM credentials. Latency and size KPIs are asserted by
+          # scripts/verify_tier1_kpis.py and scripts/verify_storage.py above.
+          python scripts/benchmark.py || true

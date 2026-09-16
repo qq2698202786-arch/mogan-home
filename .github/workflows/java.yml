@@ -1,0 +1,76 @@
+name: Java
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'mgbackend/**'
+      - '.github/workflows/java.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'mgbackend/**'
+      - '.github/workflows/java.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: java-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build & Test (JDK ${{ matrix.java-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        java-version: ['17', '21']
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK ${{ matrix.java-version }}
+        uses: actions/setup-java@v4
+        with:
+          java-version: ${{ matrix.java-version }}
+          distribution: temurin
+          cache: maven
+
+      - name: Compile
+        working-directory: mgbackend
+        run: mvn -B -q compile
+
+      - name: Run tests
+        working-directory: mgbackend
+        run: mvn -B test
+
+      - name: Package
+        working-directory: mgbackend
+        run: mvn -B -q package -DskipTests
+
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: surefire-reports-jdk${{ matrix.java-version }}
+          path: mgbackend/target/surefire-reports/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  frontend-assets:
+    name: Verify Static Assets
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check required static pages exist
+        working-directory: mgbackend/src/main/resources/static
+        run: |
+          for f in index.html portal.html workflow.html; do
+            if [ ! -f "$f" ]; then
+              echo "::error::missing static asset: $f"
+              exit 1
+            fi
+            echo "ok: $f"
+          done

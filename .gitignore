@@ -77,3 +77,13 @@ build_whitepaper.py
 build_whitepaper_cn.py
 generate_architecture.py
 merge_cafe_autogis_v4.py
+
+# Downloaded toolchain archives (176 MB; exceeds GitHub's 100 MB file limit).
+# Fetch on demand rather than committing.
+data/*.tar.gz
+data/*.tgz
+data/*.zip
+
+# Local helper that embeds a GitHub token in plaintext -- must never be
+# committed. Use `git push` with a credential helper instead.
+push-to-github.sh

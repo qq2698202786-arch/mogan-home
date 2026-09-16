@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>GeoNexus 架构图</title>
+<style>
+:root{--bg:#0a0e1a;--layer:#0f172a;--card:#1a2332;--border:#1e293b;
+--user:#14b8a6;--java:#f59e0b;--python:#38bdf8;--ext:#a78bfa;--repo:#818cf8;
+--done:#22c55e;--text:#e2e8f0;--muted:#94a3b8}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:-apple-system,"PingFang SC",sans-serif;background:var(--bg);color:var(--text);padding:36px;width:1500px}
+h1{font-size:26px;margin-bottom:4px;background:linear-gradient(90deg,#38bdf8,#818cf8);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+.sub{color:var(--muted);font-size:13px;margin-bottom:28px}
+.layer{border:2px solid var(--border);border-radius:14px;padding:16px 18px;margin-bottom:14px;position:relative;background:var(--layer)}
+.layer-title{position:absolute;top:-11px;left:20px;background:var(--bg);padding:0 10px;font-size:13px;font-weight:700;letter-spacing:.5px}
+.l-user{border-color:var(--user)} .l-user .layer-title{color:var(--user)}
+.l-java{border-color:var(--java)} .l-java .layer-title{color:var(--java)}
+.l-python{border-color:var(--python)} .l-python .layer-title{color:var(--python)}
+.l-ext{border-color:var(--ext)} .l-ext .layer-title{color:var(--ext)}
+.l-repo{border-color:var(--repo)} .l-repo .layer-title{color:var(--repo)}
+.row{display:flex;gap:10px;flex-wrap:wrap}
+.box{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:9px 13px;font-size:12.5px;flex:1;min-width:150px}
+.box b{display:block;font-size:13px;margin-bottom:3px;color:#fff}
+.box span{color:var(--muted);font-size:11.5px;line-height:1.4}
+.box.hi{border-color:var(--python);box-shadow:0 0 0 1px rgba(56,189,248,.2) inset}
+.box.hj{border-color:var(--java)}
+.box.he{border-color:var(--ext)}
+.box.hd{border-color:var(--done)}
+.tag{display:inline-block;font-size:10px;font-weight:700;padding:1px 6px;border-radius:8px;margin-left:5px;vertical-align:middle}
+.t-done{background:rgba(34,197,94,.16);color:var(--done)}
+.t-new{background:rgba(56,189,248,.16);color:var(--python)}
+.nested{border:1px dashed #334155;border-radius:10px;padding:12px;margin-top:8px;background:rgba(15,23,42,.6)}
+.nested-title{font-size:11.5px;color:var(--muted);font-weight:700;margin-bottom:8px;text-transform:uppercase;letter-spacing:.6px}
+.flow{display:flex;align-items:center;gap:8px;margin:6px 0 14px 0;font-size:12px;color:var(--muted);flex-wrap:wrap}
+.flow b{color:var(--text)}
+.arrow{color:var(--python);font-weight:700}
+.arrow-j{color:var(--java);font-weight:700}
+.foot{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-top:20px}
+.metric{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:14px;text-align:center}
+.metric .v{font-size:24px;font-weight:800;color:var(--python)}
+.metric .l{font-size:11px;color:var(--muted);margin-top:3px}
+</style>
+</head>
+<body>
+
+<h1>GeoNexus 架构图</h1>
+<div class="sub">联邦地理空间智能网络 · Java 管"管" / Python 管"算" · 管算分离架构</div>
+
+<!-- 仓库层 -->
+<div class="layer l-repo">
+  <div class="layer-title">📦 仓库层</div>
+  <div class="row">
+    <div class="box"><b>🐍 GeoNexus-SDK</b><span>PyPI: geonexus-sdk · geocard / geomcp / geonode / gaag / cafe / geokg / security / agent / adapters</span></div>
+    <div class="box"><b>📄 GeoMCP Contracts</b><span>OpenAPI 3.0 规范 · Mock 响应 · conformance vectors</span></div>
+    <div class="box"><b>☕ GeoNexus-Platform</b><span>mgbackend (RuoYi) · Execution Plane · Web 前端 · Docs · Infra</span></div>
+  </div>
+</div>
+
+<!-- 用户层 -->
+<div class="layer l-user">
+  <div class="layer-title">🖥️ 用户层</div>
+  <div class="row">
+    <div class="box"><b>🌐 用户门户</b><span>portal.html<br>搜索→绑定→执行 三步流程</span></div>
+    <div class="box"><b>⚙️ 管理后台</b><span>index.html<br>GeoCard / OGE / NDVI 管理</span></div>
+    <div class="box"><b>🔧 工作流编排器</b><span>workflow.html<br>拖拽式 GeoSkill 组装</span></div>
+    <div class="box"><b>⌨️ CLI</b><span>geonexus card / agent / demo</span></div>
+  </div>
+</div>
+
+<div class="flow">
+  <b>用户请求</b> <span class="arrow-j">──HTTP──▶</span> <b>Java 控制面</b>
+  <span class="arrow-j">──GeoMCP JSON-RPC 2.0──▶</span> <b>Python 计算面</b>
+  <span class="arrow">──pushdown──▶</span> <b>Worker 本地计算</b>
+</div>
+
+<!-- Java 控制面 -->
+<div class="layer l-java">
+  <div class="layer-title">☕ Java 控制面 · mgbackend :8080</div>
+  <div class="row">
+    <div class="box hj"><b>GeoMCPClient.java</b><span>200 行轻量 JSON-RPC 客户端<br>Java 侧唯一 Python 交互代码</span></div>
+    <div class="box"><b>GeoCardController</b><span>CRUD + draft→pending→approved 审核流转</span></div>
+    <div class="box"><b>OgeCredentialController</b><span>OGE 凭证加密存储 + 下发 Python</span></div>
+    <div class="box"><b>AgentController</b><span>POST /mogan/agent/discover<br>POST /mogan/agent/bind</span></div>
+  </div>
+  <div class="nested">
+    <div class="nested-title">支撑组件</div>
+    <div class="row">
+      <div class="box"><b>AgentService</b><span>REST 代理 → Python DataAgent</span></div>
+      <div class="box"><b>GeoExecutionService</b><span>驱动 NDVI / 变化检测</span></div>
+      <div class="box"><b>SecurityGateway</b><span>OPA 策略引擎 · ABAC · 默认拒绝<span class="tag t-new">NEW</span></span></div>
+      <div class="box"><b>H2 / PostgreSQL</b><span>双数据库配置</span></div>
+    </div>
+  </div>
+</div>
+
+<!-- Python 计算面 -->
+<div class="layer l-python">
+  <div class="layer-title">🐍 Python 计算面 · Execution Plane :8787</div>
+
+  <div class="row">
+    <div class="box hi"><b>GeoMCP Server</b><span>POST /geomcp · /health · /capabilities<br>JSON-RPC 2.0 分发</span></div>
+    <div class="box"><b>SSE Events</b><span>GET /events/{request_id}<br>执行进度实时推送<span class="tag t-new">NEW</span></span></div>
+    <div class="box"><b>Agent Router</b><span>/api/agent/discover<br>/api/agent/bind · /register<span class="tag t-new">NEW</span></span></div>
+  </div>
+
+  <div class="nested">
+    <div class="nested-title">核心引擎</div>
+    <div class="row">
+      <div class="box hi"><b>Registry</b><span>GeoCard + Skill 发现<br>契约预过滤</span></div>
+      <div class="box hd"><b>12 GeoSkills</b><span>NDVI/NDWI/EVI/NDBI/Change<br>Buffer/ZonalStats/Reproject<br>Clip/Composite/Slope/Aspect<span class="tag t-done">✓12</span></span></div>
+      <div class="box hd"><b>GAAG Registry</b><span>scan→embed→register→gate<br>合约满足度门控双验证<span class="tag t-done">✓17</span></span></div>
+      <div class="box hd"><b>Dual Agent</b><span>DataAgent 数据发现+合约绑定<br>CodeAgent 代码合成+自修复<span class="tag t-done">✓18</span></span></div>
+    </div>
+  </div>
+
+  <div class="nested">
+    <div class="nested-title">CAFE Worker 引擎（计算下推）</div>
+    <div class="row">
+      <div class="box hi"><b>CentralServer</b><span>任务路由决策<br>数据本地性 / 区域标签 / 兜底</span></div>
+      <div class="box"><b>WorkerNode</b><span>本地数据分片管理<br>子进程沙箱执行</span></div>
+      <div class="box"><b>Pushdown Protocol</b><span>PushdownRequest / Result<br>原始数据零下载</span></div>
+      <div class="box"><b>LLM Repair</b><span>OpenAI 兼容 API<br>自修复 ≤3 次迭代<span class="tag t-new">NEW</span></span></div>
+    </div>
+  </div>
+
+  <div class="nested">
+    <div class="nested-title">适配器</div>
+    <div class="row">
+      <div class="box he"><b>OGE Adapter</b><span>武大计算中心<br>凭证管理 + 协议转换 + 轮询</span></div>
+      <div class="box he"><b>STAC / SentinelHub</b><span>CDSE STAC 搜索<br>Sentinel-2 L2A → GeoCard<span class="tag t-new">NEW</span></span></div>
+      <div class="box he"><b>OSM Adapter</b><span>Overpass API<br>building/water/road/landuse<span class="tag t-new">NEW</span></span></div>
+      <div class="box"><b>OGC API</b><span>Features/Coverages<br>Processes/Records/Tiles/WMS</span></div>
+    </div>
+  </div>
+
+  <div class="nested">
+    <div class="nested-title">存储后端（可插拔）</div>
+    <div class="row">
+      <div class="box"><b>内存 / SQLite</b><span>默认 · 零依赖</span></div>
+      <div class="box hd"><b>pgvector Store</b><span>PostgreSQL + PostGIS<br>IVFFlat 向量索引 + GiST 空间索引<br>空间+语义单条 SQL 组合查询<span class="tag t-done">✓12</span></span></div>
+      <div class="box hd"><b>GeoKG</b><span>知识图谱 · KGEntity/KGRelation<br>DataProduct/Skill/Region/SDG<span class="tag t-done">✓8</span></span></div>
+      <div class="box"><b>Neo4j Store</b><span>图数据库后端（可选）<span class="tag t-new">NEW</span></span></div>
+    </div>
+  </div>
+</div>
+
+<!-- 外部服务 -->
+<div class="layer l-ext">
+  <div class="layer-title">🌐 外部服务</div>
+  <div class="row">
+    <div class="box he"><b>武大 OGE 计算中心</b><span>数据上传 · 算子执行 · 结果获取</span></div>
+    <div class="box he"><b>Copernicus Data Space</b><span>Sentinel-2 L2A STAC API</span></div>
+    <div class="box he"><b>OpenStreetMap</b><span>Overpass API</span></div>
+    <div class="box he"><b>PostgreSQL + PostGIS + pgvector</b><span>三重存储数据库</span></div>
+    <div class="box he"><b>LLM API</b><span>OpenAI 兼容端点</span></div>
+  </div>
+</div>
+
+<div class="foot">
+  <div class="metric"><div class="v">126+</div><div class="l">测试全部通过</div></div>
+  <div class="metric"><div class="v">12</div><div class="l">GeoSkill</div></div>
+  <div class="metric"><div class="v">3</div><div class="l">联邦适配器</div></div>
+  <div class="metric"><div class="v">4</div><div class="l">存储后端</div></div>
+  <div class="metric"><div class="v">2</div><div class="l">智能体</div></div>
+</div>
+
+</body>
+</html>
