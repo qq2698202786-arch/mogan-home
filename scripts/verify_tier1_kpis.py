@@ -15,9 +15,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "mvp" / "src"))
 
+from geokg.ingest import run_full_ingestion
 from geonexus.gaag import contract_coverage
-from geonexus.geokg import KnowledgeGraph
-from geonexus.geokg.ingest import run_full_ingestion
+from geonexus.kg import KnowledgeGraph
 from geonexus.security import legal_coverage_report, to_policy_rules
 
 

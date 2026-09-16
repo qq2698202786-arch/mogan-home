@@ -8,8 +8,8 @@ import os
 
 import pytest
 
-from geonexus.geokg import KGEntity, KnowledgeGraph
-from geonexus.geokg.storage import (
+from geonexus.kg import KGEntity, KnowledgeGraph
+from geonexus.kg.storage import (
     FORMAT_VERSION,
     append_graph,
     detect_format,

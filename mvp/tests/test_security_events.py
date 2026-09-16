@@ -8,7 +8,7 @@ from unittest.mock import patch
 import pytest
 
 from geonexus.cafe.events import clear_events, notify_checkpoint, push_event, subscribe_events
-from geonexus.geokg.neo4j_store import Neo4jStore
+from geonexus.kg.neo4j_store import Neo4jStore
 from geonexus.security import AccessRequest, PolicyDecision, SecurityGateway
 
 # --------------------------------------------------------------------------- #

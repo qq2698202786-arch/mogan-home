@@ -28,7 +28,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "mvp" / "src"))
 
-from geonexus.geokg.storage import (
+from geonexus.kg.storage import (
     append_graph,
     detect_format,
     iter_entities,

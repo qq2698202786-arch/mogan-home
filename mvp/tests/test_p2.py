@@ -13,7 +13,7 @@ from geonexus.adapters.osm import (
     register_osm_contracts,
 )
 from geonexus.gaag import GAAGRegistry
-from geonexus.geokg import KGEntity, KnowledgeGraph
+from geonexus.kg import KGEntity, KnowledgeGraph
 
 # --------------------------------------------------------------------------- #
 # GeoKG

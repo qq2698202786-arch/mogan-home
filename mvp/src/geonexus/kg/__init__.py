@@ -1,12 +1,19 @@
-"""GeoKG — 地理空间知识图谱 v0.1。
+"""geonexus.kg — 通用地理空间知识图谱原语。
 
-默认使用内存图存储（可扩展 Neo4j 后端）。支持：
-- 实体类型: DataProduct, Skill, GeoNode, Region, SDG_Indicator, Concept
-- 关系: DEPENDS_ON, PRODUCES, LOCATED_IN, COVERS, RELATES_TO
-- 从 GAAG 合约导入实体
-- Cypher 风格查询
+只提供**图引擎**，不含任何 GeoNexus 领域内容：
 
-2026 年度考核: ≥2 万实体（中期），≥100 万（终期）
+- 实体/关系类型: :class:`KGEntity`, :class:`KGRelation`
+- 内存图存储: :class:`KnowledgeGraph`（CRUD / 邻居 / 类型与标签检索 / 统计）
+- 持久化: ``geonexus.kg.storage``（JSON / NDJSON，支持 gzip 与增量 append）
+- 可选 Neo4j 后端: ``geonexus.kg.neo4j_store``
+- 从 GAAG 合约导入实体: :meth:`KnowledgeGraph.import_from_gaag`
+
+领域内容（SDG 框架、国家、卫星、行政区划、概念及其摄入管道）位于**独立的
+``GeoKG`` 包**，单向依赖本模块::
+
+    geokg ──依赖──▶ geonexus.kg
+
+本模块不导入 ``geokg``，因此 SDK 可以在没有领域数据集的情况下独立安装。
 """
 
 from __future__ import annotations

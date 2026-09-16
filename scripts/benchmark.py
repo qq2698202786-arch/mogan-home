@@ -258,8 +258,8 @@ def bench_sdg_indicator(iterations: int = 5) -> dict:
 # --------------------------------------------------------------------------- #
 def bench_geokg() -> dict:
     """GeoKG 加载 / 查询延迟。"""
-    from geonexus.geokg import KnowledgeGraph
-    from geonexus.geokg.ingest import run_full_ingestion
+    from geokg.ingest import run_full_ingestion
+    from geonexus.kg import KnowledgeGraph
 
     t0 = time.perf_counter()
     kg = KnowledgeGraph("bench")

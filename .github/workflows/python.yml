@@ -146,6 +146,10 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -e ./mvp
+          # GeoKG (domain content) is a separate package. The SDK no longer
+          # depends on it, but the repository-level verification scripts below
+          # ingest the domain graph, so it is installed here only.
+          pip install -e ./tmp/geokg-repo
 
       - name: Run KPI verification
         run: python scripts/verify_tier1_kpis.py
