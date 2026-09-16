@@ -26,7 +26,7 @@ import time
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(REPO_ROOT / "mvp" / "src"))
+sys.path.insert(0, str(REPO_ROOT / "core" / "src"))
 
 from geonexus.kg.storage import (
     append_graph,

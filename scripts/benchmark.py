@@ -2,7 +2,7 @@
 """GeoNexus 性能基准 — 实测考核性能指标。
 
 运行：
-    PYTHONPATH="mvp/src" python scripts/benchmark.py
+    PYTHONPATH="core/src" python scripts/benchmark.py
 
 输出四项考核性能指标的实测值：
   1. 遥感影像智能推荐响应  ≤3 秒
@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "mvp" / "src"))
+sys.path.insert(0, str(ROOT / "core" / "src"))
 
 import logging
 

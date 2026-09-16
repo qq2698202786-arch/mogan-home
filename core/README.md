@@ -78,7 +78,7 @@ pip install "geonexus-sdk[mcp]"   # + Model Context Protocol bridge support
 ### Install from source (development)
 
 ```bash
-cd /Users/mac/Repos/GeoNexus/mvp
+cd /Users/mac/Repos/GeoNexus/core
 python3.12 -m venv .venv
 .venv/bin/pip install -e ".[dev]"
 
@@ -139,7 +139,7 @@ starting a live node and calling it with `curl`.
 ## Repository layout
 
 ```
-mvp/
+core/
 ├── schemas/geocard.schema.json   # Official GeoCard JSON Schema (draft 2020-12)
 ├── src/geonexus/
 │   ├── geocard/                  # model, builder, loader, validator (contract)
@@ -149,6 +149,10 @@ mvp/
 │   ├── federation/               # pushdown execution (V0.3)
 │   ├── agent/                    # GeoAgent: planner + pipeline DAG + LLM translator
 │   ├── adapters/                 # STAC + OGC API read/write adapters (V0.4/V1.0)
+│   ├── kg/                       # generic knowledge-graph primitives + storage
+│   ├── cafe/                     # CAFE pushdown engine (central + worker)
+│   ├── security/                 # zero-trust gateway + legal ontology
+│   ├── gaag/                     # GAAG contract registry + contract types
 │   ├── mcp_adapter.py            # official MCP SDK bridge: stdio + HTTP (V0.5/V1.0)
 │   └── cli.py                    # `geonexus` command line interface
 ├── examples/

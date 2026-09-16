@@ -1,13 +1,13 @@
 """GeoNexus 执行面增强启动脚本 — 挂载 GeoNode + Agent Router + 预先注册演示合约。
 
 用法：
-    PYTHONPATH="geonexus-execution-plane/src:mvp/src" python start_execution_plane.py
+    PYTHONPATH="geonexus-execution-plane/src:core/src" python start_execution_plane.py
 """
 import sys, tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent / "geonexus-execution-plane" / "src"))
-sys.path.insert(0, str(Path(__file__).parent / "mvp" / "src"))
+sys.path.insert(0, str(Path(__file__).parent / "core" / "src"))
 
 import uvicorn
 from fastapi import FastAPI

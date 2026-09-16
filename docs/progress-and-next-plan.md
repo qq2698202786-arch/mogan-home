@@ -11,7 +11,7 @@
 
 | 组件 | 用例数 | 结果 | 命令 |
 |------|--------|------|------|
-| GeoNexus-SDK | **459** | ✅ 458 通过 / 1 跳过 / **0 失败** | `cd mvp && pytest tests/` |
+| GeoNexus-SDK | **459** | ✅ 458 通过 / 1 跳过 / **0 失败** | `cd core && pytest tests/` |
 | **GeoKG**（独立包） | **34** | ✅ 34 通过 / **0 失败** | `cd tmp/geokg-repo && pytest tests/` |
 | 执行面 (execution-plane) | **28** | ✅ 28 通过 / **0 失败** | `pytest geonexus-execution-plane/tests/` |
 | Java mgbackend | **12** | ✅ 12 通过 / **0 失败** | `mvn test` |
@@ -23,10 +23,10 @@
 > 4 个跳过分属 `cryptography`（RS256）与 `mcp`，二者在 macOS x86_64 + Python 3.12 上无预编译 wheel，
 > 已改为 `skipif` 显式跳过而非报错，详见 §3.4。
 >
-> **可复现性修复**：`pytest` 原先必须从组件根目录（`mvp/`）运行，否则
+> **可复现性修复**：`pytest` 原先必须从组件根目录（`core/`）运行，否则
 > `test_cli.py` / `test_cli_services.py` 因相对路径 `examples/amazon_ndvi/geocard.yaml`
 > 报 "file not found"（假失败）；执行面测试还依赖包已被 `pip install -e`。
-> 现由 `mvp/tests/conftest.py`（chdir 到包根）与 `geonexus-execution-plane/tests/conftest.py`
+> 现由 `core/tests/conftest.py`（chdir 到包根）与 `geonexus-execution-plane/tests/conftest.py`
 > （把 `src/` 加入 `sys.path`）保证任意目录、任意安装状态下结果一致。
 
 ### 1.1.1 三层仓库 / 包边界（本轮重构）
@@ -181,7 +181,7 @@ markdown 剥离、有效性校验——**只把网络传输换成脚本化替身
 
 ### 3.3 图谱存储优化 ✅
 
-新增 `mvp/src/geonexus/geokg/storage.py`，支持四种格式按扩展名自动切换。
+新增 `core/src/geonexus/kg/storage.py`，支持四种格式按扩展名自动切换。
 新增 `scripts/verify_storage.py` 在**真实 116,236 实体 / 231,545 关系**图谱上回归验证（6/6 通过）：
 
 | 格式 | 体积 | 写 | 读 | 压缩比 |
@@ -293,6 +293,6 @@ PermissionError: [Errno 1] Operation not permitted: '/Users/admin/Library/Caches
 
 - `python scripts/verify_tier1_kpis.py` — 复现全部 KPI 数字
 - `python scripts/benchmark.py` — 复现性能基线
-- `pytest mvp/tests/ -q` — 复现 492 测试通过
+- `cd core && pytest tests/ -q` — 复现 459 测试通过
 - CI 推送后在 GitHub Actions 页面查看 6 个 job
 

@@ -4,13 +4,13 @@ on:
   push:
     branches: [main]
     paths:
-      - 'mvp/**'
+      - 'core/**'
       - 'geonexus-execution-plane/**'
       - '.github/workflows/python.yml'
   pull_request:
     branches: [main]
     paths:
-      - 'mvp/**'
+      - 'core/**'
       - 'geonexus-execution-plane/**'
       - '.github/workflows/python.yml'
   workflow_dispatch:
@@ -36,7 +36,7 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
-          cache-dependency-path: mvp/pyproject.toml
+          cache-dependency-path: core/pyproject.toml
 
       - name: Install GDAL system dependencies
         run: |
@@ -44,18 +44,18 @@ jobs:
           sudo apt-get install -y --no-install-recommends gdal-bin libgdal-dev
 
       - name: Install SDK with dev extras
-        working-directory: mvp
+        working-directory: core
         run: |
           python -m pip install --upgrade pip
           pip install -e ".[dev]"
 
       - name: Run SDK tests
-        working-directory: mvp
+        working-directory: core
         run: pytest tests/ -q --tb=short
 
       - name: Upload coverage
         if: matrix.python-version == '3.12'
-        working-directory: mvp
+        working-directory: core
         run: |
           pip install coverage
           coverage run -m pytest tests/ -q
@@ -82,7 +82,7 @@ jobs:
       - name: Install SDK and execution plane
         run: |
           python -m pip install --upgrade pip
-          pip install -e ./mvp
+          pip install -e ./core
           pip install -e ./geonexus-execution-plane
           pip install pytest
 
@@ -108,7 +108,7 @@ jobs:
           pip install ruff
 
       - name: Ruff check (SDK)
-        working-directory: mvp
+        working-directory: core
         run: ruff check src/ tests/ --output-format=github
 
       - name: Ruff check (execution plane)
@@ -145,7 +145,7 @@ jobs:
       - name: Install
         run: |
           python -m pip install --upgrade pip
-          pip install -e ./mvp
+          pip install -e ./core
           # GeoKG (domain content) is a separate package. The SDK no longer
           # depends on it, but the repository-level verification scripts below
           # ingest the domain graph, so it is installed here only.
@@ -166,7 +166,7 @@ jobs:
 
       - name: Run performance benchmark
         env:
-          PYTHONPATH: mvp/src:geonexus-execution-plane/src
+          PYTHONPATH: core/src:geonexus-execution-plane/src
         run: |
           pip install -e ./geonexus-execution-plane
           # Informational: the self-repair KPI is expected to read low on CI,

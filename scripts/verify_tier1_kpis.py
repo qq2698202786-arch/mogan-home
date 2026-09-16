@@ -2,7 +2,7 @@
 """GeoNexus 第一档 KPI 交付验证脚本。
 
 运行：
-    PYTHONPATH="mvp/src" python scripts/verify_tier1_kpis.py
+    PYTHONPATH="core/src" python scripts/verify_tier1_kpis.py
 
 输出 2026 年度考核指标的实测值与达成情况。
 """
@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "mvp" / "src"))
+sys.path.insert(0, str(ROOT / "core" / "src"))
 
 from geokg.ingest import run_full_ingestion
 from geonexus.gaag import contract_coverage
