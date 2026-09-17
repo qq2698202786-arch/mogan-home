@@ -84,6 +84,6 @@ data/*.tar.gz
 data/*.tgz
 data/*.zip
 
-# Local helper that embeds a GitHub token in plaintext -- must never be
-# committed. Use `git push` with a credential helper instead.
+# Local publish helper (reads GITHUB_TOKEN from the environment; no secrets in
+# the file itself, but it is machine-specific so it stays untracked).
 push-to-github.sh
