@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "core" / "src"))
 
 from geokg.ingest import run_full_ingestion
+from geokg.provenance import counting_basis
 from geonexus.gaag import contract_coverage
 from geonexus.kg import KnowledgeGraph
 from geonexus.security import legal_coverage_report, to_policy_rules
@@ -74,26 +75,47 @@ def main() -> int:
 
     target_2026 = 20000
     ok2 = n >= target_2026
-    print(line("2026 年度目标（含派生任务空间）", f"≥{target_2026}", f"{n}", ok2))
+
+    # ── 计数口径 ──
+    # 实体来源写在实体上（properties["origin"]），因此四个口径都能从同一份数据
+    # 复现。定义见 GeoKG 仓库 geokg/provenance.py 与 scripts/counting_basis.py。
+    basis = counting_basis(kg)
+    b = basis["by_origin"]
+    n_curated = b["curated"]
+    n_expanded = b["curated"] + b["expanded"]
+
+    kg_country = KnowledgeGraph("country-level")
+    r_country = run_full_ingestion(kg_country, monitor_levels=["country"])
+    n_country = r_country.total_entities
+
+    print("     计数口径（按实体来源，同一份数据复现）:")
+    print(f"       ① 基础策展参考数据                {n_curated:>8,}")
+    print(f"       ② ① + 系统性展开                  {n_expanded:>8,}")
+    print(f"       ③ ② + 国家级监测任务空间           {n_country:>8,}")
+    print(f"       ④ ③ + 次国家级监测任务空间         {n:>8,}")
+    print(f"       口径④中派生实体占 {b['derived'] / n * 100:.1f}%"
+          "（MonitoringUnit / DataRequirement，交叉积产物）")
     print()
 
-    # ── A+B 纯参考数据基线 ──
+    print(line("2026 年度目标（口径④，含派生任务空间）",
+               f"≥{target_2026}", f"{n}", ok2))
+    if ok2 and n_expanded < target_2026:
+        print("       ⚠️ 达标依赖口径④。若考核方仅认策展/展开内容：")
+        print(f"          口径② {n_expanded:,} = 目标的 {n_expanded / target_2026 * 100:.0f}%，"
+              f"口径③ {n_country:,} = {n_country / target_2026 * 100:.0f}% —— 均未达标。")
+        print("          口径取舍与补数方案见 GeoKG/README.md。")
+    print()
+
+    # ── 口径② 明细 ──
     kg_ref = KnowledgeGraph("reference-baseline")
     r_ref = run_full_ingestion(kg_ref, include_monitoring=False)
-    n_ref = r_ref.total_entities
-    print("     A+B 纯参考数据基线（不含派生任务空间）:")
-    print(f"       实体 {n_ref} / 关系 {kg_ref.relation_count()}")
+    print("     口径② 明细（策展 + 系统性展开，不含派生任务空间）:")
+    print(f"       实体 {r_ref.total_entities} / 关系 {kg_ref.relation_count()}")
     for t, c in sorted(kg_ref.stats()["by_type"].items(), key=lambda x: -x[1]):
         print(f"         {t:22s} {c:>7d}")
     print()
 
-    # 保守配置（仅国家级监测）
-    kg2 = KnowledgeGraph("conservative")
-    r2 = run_full_ingestion(kg2, monitor_levels=["country"])
-    print(f"     保守配置（国家级监测）: {r2.total_entities} 实体")
-    print()
-
-    results.append(("GeoKG ≥2 万实体", ok2))
+    results.append(("GeoKG ≥2 万实体（口径④）", ok2))
 
     # ── ③ 空间法律规则本体库 ──
     print("【③ 空间法律规则本体库】")
