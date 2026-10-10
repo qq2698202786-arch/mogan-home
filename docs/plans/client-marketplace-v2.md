@@ -94,6 +94,21 @@ CLI：`geonexus register <target> [--interactive] [--to ...] [--dry-run]`；向�
 4. 一致性向量与文档：`tests/conformance/geomcp_vectors.py` 增 V2 用例；`docs/GEOMCP.md` 升 v1.1（**只增不改**冻结面：新参数、新错误码段、capabilities 广告新字段）。
 验收：双节点+双 registry 的联邦用例（A 节点数据、B 节点算力，auto 决策可复现）；ContractGate 拒绝不一致绑定；成本模型单测覆盖边界（带宽为 0、size 为 0）。
 
+## 6a. M1 完成记录（2026-10-10）
+
+M1 切片已全部落地并验收：
+
+| 里程碑项 | 证据 |
+|---|---|
+| W1 登记 | `geonexus register <ogc-url> --to registry` 一条命令：探测 ogc-features → bbox 提取 → 卡片入 registry（pending + CC-BY-4.0）；15 单测 |
+| W2 插件 | 节点启动经 `geonexus.plugins` entry-points 发现示例包（health `plugins[]` 可见）；隔离目录实装验证；4 单测 |
+| W5 合约门控 | `contract_binding` 进 `geo.execute`（2007 + capabilities v2 广告 + 一致性向量 + 规范 §1a）；6 单测 |
+| W3 客户端 | `client/` SPA：连接→技能表单→execute→内联 GeoJSON 上图（MapLibre），Cesium 渲染器插件在列；浏览器 e2e 截图 `client/screenshots/e2e-m1-maplibre.png`；5 单测 |
+| 全量 | SDK 815 passed/1 skipped · 验收驱动 65/65 · 平台 45/45 · 平台前端 41/41 · 客户端 5/5 · conformance 55 |
+
+提交：sdk `e624388`→`6a01636`→`a64e34d`→`9793767`；monorepo `d2fa7fa`。
+e2e 抓出的三个真问题（均已修并入审）：vite 代理前缀吞 `/node_modules`、渲染器 boot/render 竞态、py3.9 EntryPoint 无 `.dist`。
+
 ## 7. 里程碑与顺序（薄垂直切片优先）
 
 | 里程碑 | 内容 | 出口判据 |
