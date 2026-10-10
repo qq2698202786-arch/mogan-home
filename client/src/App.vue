@@ -5,6 +5,7 @@ import NodeBar from './components/NodeBar.vue'
 import SkillPanel from './components/SkillPanel.vue'
 import MapView from './components/MapView.vue'
 import ResultPanel from './components/ResultPanel.vue'
+import ChatPanel from './components/ChatPanel.vue'
 
 /** 多节点：每个连过的节点留一份 health/caps，切换零成本（不重连）。 */
 const nodes = ref([])
@@ -14,6 +15,7 @@ const connectError = ref('')
 const lastRun = ref(null)
 const mapRef = ref(null)
 const layers = ref([])
+const chatOpen = ref(false)
 
 const activeNode = computed(() => nodes.value.find((n) => n.url === activeUrl.value) || null)
 
@@ -81,6 +83,11 @@ function onLayerRemoved(id) {
       <MapView ref="mapRef" :layers="layers" @remove-layer="onLayerRemoved" />
       <ResultPanel class="col-right" :run="lastRun" @plot="plot" />
     </main>
+    <button class="chatfab" @click="chatOpen = !chatOpen">
+      {{ chatOpen ? '关闭会话' : '会话 💬' }}
+    </button>
+    <ChatPanel v-if="chatOpen" :caps="activeNode?.caps" :active-url="activeUrl"
+               :client-factory="(u) => new GeoMCPClient(u)" />
   </div>
 </template>
 
@@ -89,6 +96,8 @@ function onLayerRemoved(id) {
 .grid { flex: 1; min-height: 0; display: grid; gap: 10px; padding: 10px;
   grid-template-columns: 320px minmax(0, 1fr) 340px; }
 .col-left, .col-right { min-height: 0; overflow: auto; }
+.chatfab { position: fixed; right: 16px; bottom: 16px; z-index: 50; border-radius: 999px;
+  padding: 9px 16px; border-color: var(--cyan); background: #0D1826; }
 @media (max-width: 1100px) {
   .grid { grid-template-columns: 1fr; grid-template-rows: auto 420px auto; }
 }
