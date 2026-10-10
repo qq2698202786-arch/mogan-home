@@ -134,6 +134,11 @@ e2e/测试抓出的问题（已修入审）：CLI `--json` 双文档、registry 
 e2e/测试抓出的问题：门控漏联邦卡（真洞，已修）、委托结果丢联邦溯源（已修）、假 LLM 需 CORS（fixture 问题）。
 回归：SDK 846 passed/1 skipped · conformance 57 · 验收 65/65 · 平台 46/46（其间一次 flaky，复跑绿）· 前端 41/41 · 客户端 12/12。
 
+> **客户端归属（2026-10-10 调整）**：GeoHarness（原 `client/`，Web SPA）已独立成仓
+> [muyang/GeoHarness](https://github.com/muyang/GeoHarness)，本地开发副本在 `tmp/geoharness-repo/`。
+> GeoNexus-SDK 只保留协议与执行面；两者之间是纯 HTTP/JSON-RPC 关系，不共享代码。
+> 下文 W3/W4 中出现的 `client/` 路径均指该新仓。
+
 ## 7. 里程碑与顺序（薄垂直切片优先）
 
 | 里程碑 | 内容 | 出口判据 |
