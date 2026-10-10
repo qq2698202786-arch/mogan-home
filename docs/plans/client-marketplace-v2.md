@@ -121,6 +121,19 @@ e2e 抓出的三个真问题（均已修并入审）：vite 代理前缀吞 `/no
 提交：sdk `e45f73b`→`681181d`→`428a075`→`f608c6e`；platform `3518561`→`d09da6d`。
 e2e/测试抓出的问题（已修入审）：CLI `--json` 双文档、registry 写端点缺 X-API-Key、假 registry 路由两次插错宿主、pip 校验 wheel 文件名、托管安装需 `--no-deps`。
 
+## 6c. M3 完成记录（2026-10-10）
+
+| 里程碑项 | 证据 |
+|---|---|
+| W5 联邦 | `federated_sources`（`<registry_url>#<card_id>`）一跳解析、去重、只认 approved；联邦卡参与合同门控（**修复了门控只 keyed on geocards 的真洞**）；溯源进 `result.federated`（含委托结果）；属主并入 pushdown；2009；7 单测（双 registry fixture + 联邦×下推组合）+ 向量 + 规范 §1a |
+| W3 多节点/查看器 | 节点列表缓存 health/caps 可切换；图层带节点标签、可单层移除（渲染器契约加 removeLayer）；CSV 内联表格（自研解析器 3 单测）、HTML 内联 iframe、GeoTIFF 诚实提示 |
+| W3 会话面板 | GeoHarness 会话：OpenAI 兼容端点可配（localStorage）、工具集=geo.*、读自动/写确认的人在环、4 轮上限；纯逻辑 4 单测；浏览器 e2e 两轮工具调用+确认门截图 `client/screenshots/geoharness-chat-e2e.png` |
+| 品牌 | 客户端定名 **GeoHarness** |
+
+提交：sdk `27f1b7d`；monorepo `069b935`→`9faf7a2`→(截图)。
+e2e/测试抓出的问题：门控漏联邦卡（真洞，已修）、委托结果丢联邦溯源（已修）、假 LLM 需 CORS（fixture 问题）。
+回归：SDK 846 passed/1 skipped · conformance 57 · 验收 65/65 · 平台 46/46（其间一次 flaky，复跑绿）· 前端 41/41 · 客户端 12/12。
+
 ## 7. 里程碑与顺序（薄垂直切片优先）
 
 | 里程碑 | 内容 | 出口判据 |
