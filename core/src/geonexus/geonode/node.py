@@ -62,6 +62,60 @@ class RunningServer:
         self._thread.join(timeout=timeout)
 
 
+PLUGIN_ENTRY_POINT_GROUP = "geonexus.plugins"
+
+
+def discover_plugin_entry_points() -> list[Any]:
+    """pip entry-points 发现（py3.9 与 3.10+ 的 API 形状不同，都兼容）。"""
+    import importlib.metadata as im
+
+    eps = im.entry_points()
+    if hasattr(eps, "select"):
+        return list(eps.select(group=PLUGIN_ENTRY_POINT_GROUP))
+    return list(eps.get(PLUGIN_ENTRY_POINT_GROUP, []))
+
+
+def load_plugins(node: GeoNode, entry_points: list[Any] | None = None) -> list[dict[str, Any]]:
+    """加载第三方插件，**逐个隔离**：坏插件只坏自己，不拖垮节点，也不静默消失。
+
+    插件对象两种形态都收：
+      · 带 ``register(node)`` 的可调用对象（完全自由）；
+      · 带 ``cards()`` / ``skills()`` 的声明式对象（推荐，加载器代注册）。
+    状态进 ``node.plugin_status`` 与 health 面，运维一眼能看到谁没装上。
+    """
+    status: list[dict[str, Any]] = []
+    for ep in (entry_points if entry_points is not None else discover_plugin_entry_points()):
+        name = getattr(ep, "name", "unknown")
+        version = ""
+        try:
+            obj = ep.load()
+            # 版本以发行版元数据为准（pip 报告的就是它）；py3.9 的 EntryPoint
+            # 没有 .dist，拿不到时退回插件对象自报的 version
+            dist = getattr(ep, "dist", None)
+            version = str(getattr(dist, "version", "") or getattr(obj, "version", "") or "")
+            register = getattr(obj, "register", None)
+            if callable(register):
+                register(node)
+            else:
+                # 声明式注册要**幂等**：同一插件被加载两次、或节点上已存在同 id 的
+                # 卡片/技能（例如手工先注册过），都不该把插件判为加载失败 ——
+                # "已经在了"就是目标状态，不是错误。
+                for card in (getattr(obj, "cards", None) or (lambda: []))():
+                    try:
+                        node.register_geocard(card)
+                    except DuplicateEntryError:
+                        logger.info("plugin %s: GeoCard already present: %s", name, card.id)
+                for skill in (getattr(obj, "skills", None) or (lambda: []))():
+                    try:
+                        node.register_skill_object(skill)
+                    except DuplicateEntryError:
+                        logger.info("plugin %s: skill already present: %s", name, skill.name)
+            status.append({"name": name, "version": version, "ok": True})
+        except Exception as exc:  # noqa: BLE001 - 第三方代码质量不是节点的责任
+            status.append({"name": name, "version": version, "ok": False, "error": str(exc)})
+    return status
+
+
 class GeoNode:
     """A Local GeoNode exposing GeoCard registry, Skill registry and a
     GeoMCP server over HTTP."""
@@ -74,6 +128,8 @@ class GeoNode:
         workdir: str | Path | None = None,
         log_level: str = "info",
         registry_url: str | None = None,
+        recipe_registry: Any | None = None,
+        gaag_registry: Any | None = None,
     ) -> None:
         self.name = name
         self.host = host
@@ -89,13 +145,22 @@ class GeoNode:
             geocard_registry=self.geocard_registry,
             node_name=self.name,
         )
+        #: 配方目录（V1.1）。绑定后 ``geo.plan`` 才能物化方案；未绑定时该方法
+        #: 明确返回 ``recipe_not_found`` 并说明原因，而不是给出一张空图。
+        self.recipe_registry = recipe_registry
         self.server = GeoMCPServer(
             name=name,
             engine=self.runtime,
             geocard_registry=self.geocard_registry,
             skill_registry=self.skill_registry,
             registry_url=registry_url,
+            recipe_registry=recipe_registry,
+            artifact_roots=[self.workdir],
+            gaag_registry=gaag_registry,
         )
+        # 插件（pip entry-points）是第三方能力的正门：启动即发现，坏了只坏自己
+        self.plugin_status = load_plugins(self)
+        self.server.plugin_status = self.plugin_status
 
     # ------------------------------------------------------------------ #
     # Federation (V1.0+): bind a registry to enable node-level delegation
@@ -163,6 +228,7 @@ class GeoNode:
         self,
         registry_url: str,
         endpoint: str | None = None,
+        api_key: str | None = None,
     ) -> GeoNode:
         """Register all of this node's GeoCards and GeoSkills at a registry.
 
@@ -171,6 +237,11 @@ class GeoNode:
             endpoint: The URL clients should use to reach this node.
                 Defaults to ``http://{host}:{port}``; pass the actual port
                 explicitly when the node runs on an ephemeral port.
+            api_key: ``X-API-Key`` for a registry started with ``--api-key``.
+                Registering is a write, and the registry enforces the key on
+                writes — without this, advertising against an authenticated
+                registry fails with 401. Note this must be the *registry's*
+                key, which is not necessarily the node's own key.
 
         Cards and skills are descriptions only — the registry never receives
         data or code.
@@ -178,7 +249,7 @@ class GeoNode:
         from ..registry import RegistryClient, RegistryClientError
 
         endpoint = endpoint or f"http://{self.host}:{self.port}"
-        with RegistryClient(registry_url) as registry:
+        with RegistryClient(registry_url, api_key=api_key) as registry:
             for card in self.geocard_registry.list_cards():
                 try:
                     registry.register(card, node_url=endpoint)
