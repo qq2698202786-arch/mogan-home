@@ -109,6 +109,18 @@ M1 切片已全部落地并验收：
 提交：sdk `e624388`→`6a01636`→`a64e34d`→`9793767`；monorepo `d2fa7fa`。
 e2e 抓出的三个真问题（均已修并入审）：vite 代理前缀吞 `/node_modules`、渲染器 boot/render 竞态、py3.9 EntryPoint 无 `.dist`。
 
+## 6b. M2 完成记录（2026-10-10）
+
+| 里程碑项 | 证据 |
+|---|---|
+| 市场核心 | registry plugin 条目（审批态）+ `market publish/search/install/uninstall`；13 单测；实跑链：publish(pending+sha256) → approve → search → install（sha 逐字节校验、`--target` + `--no-deps`）→ `PYTHONPATH` 节点加载并执行市场装来的插件 |
+| 平台登记/市场 | `/api/admin/register/probe|submit`（子进程复用 SDK 核心）、`/api/market/plugins|install`、审批钩子（approve→install→`installed`/`install-failed` 双事实留痕）、`/api/admin/market/installed`；后台「登记台」「产品市场」两页；46/46 含坏 wheel 失败留痕用例；实跑：tester 申请→admin 批准→sdkState=installed→托管目录出现 dist-info |
+| 下推引擎 | local/migrate(别名)/push/auto；auto 缺估算回退 local 带理由；push 真委托属主（双节点用例）；2008 未解析；结果带 `pushdown` 可解释块；9 单测 + 向量 + 规范 §1a |
+| `--gaag-db` | 节点挂 GAAG SQLite → capabilities `v2.contract_binding=True`，binding 查询返回 2007 正确语义 |
+
+提交：sdk `e45f73b`→`681181d`→`428a075`→`f608c6e`；platform `3518561`→`d09da6d`。
+e2e/测试抓出的问题（已修入审）：CLI `--json` 双文档、registry 写端点缺 X-API-Key、假 registry 路由两次插错宿主、pip 校验 wheel 文件名、托管安装需 `--no-deps`。
+
 ## 7. 里程碑与顺序（薄垂直切片优先）
 
 | 里程碑 | 内容 | 出口判据 |
