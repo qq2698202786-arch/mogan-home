@@ -1,63 +1,70 @@
 <script setup>
-import { reactive, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { GeoMCPClient, GeoMCPError } from './lib/geomcp.js'
 import NodeBar from './components/NodeBar.vue'
 import SkillPanel from './components/SkillPanel.vue'
 import MapView from './components/MapView.vue'
 import ResultPanel from './components/ResultPanel.vue'
 
-const nodeUrl = ref('/node')
-const node = reactive({ ok: false, busy: false, error: '', health: null, caps: null })
-const client = ref(null)
+/** 多节点：每个连过的节点留一份 health/caps，切换零成本（不重连）。 */
+const nodes = ref([])
+const activeUrl = ref('')
+const busy = ref(false)
+const connectError = ref('')
 const lastRun = ref(null)
 const mapRef = ref(null)
 const layers = ref([])
 
+const activeNode = computed(() => nodes.value.find((n) => n.url === activeUrl.value) || null)
+
 async function connect(url) {
-  node.busy = true
-  node.error = ''
+  busy.value = true
+  connectError.value = ''
   try {
     const c = new GeoMCPClient(url)
     const [health, caps] = await Promise.all([c.health(), c.capabilities()])
-    client.value = c
-    node.health = health
-    node.caps = caps
-    node.ok = true
+    const found = nodes.value.find((n) => n.url === url)
+    if (found) { found.health = health; found.caps = caps }
+    else nodes.value.push({ url, health, caps })
+    activeUrl.value = url
   } catch (e) {
-    node.ok = false
-    node.health = null
-    node.caps = null
-    node.error = e instanceof GeoMCPError ? `${e.message}${e.hint ? ` —— ${e.hint}` : ''}` : e.message
+    connectError.value = e instanceof GeoMCPError
+      ? `${e.message}${e.hint ? ` —— ${e.hint}` : ''}` : e.message
   } finally {
-    node.busy = false
+    busy.value = false
   }
 }
 
+function switchTo(url) { activeUrl.value = url; lastRun.value = null }
+function removeNode(url) {
+  nodes.value = nodes.value.filter((n) => n.url !== url)
+  if (activeUrl.value === url) activeUrl.value = nodes.value[0]?.url || ''
+  lastRun.value = null
+}
+
 async function runSkill(req) {
-  if (!client.value) return
-  lastRun.value = { busy: true, requestId: req.requestId, baseUrl: nodeUrl.value }
+  if (!activeUrl.value) return
+  lastRun.value = { busy: true, requestId: req.requestId, baseUrl: activeUrl.value }
   try {
-    const out = await client.value.execute(req.skill, {
-      params: req.params,
-      geocards: req.geocards,
-      spatial: req.spatial,
+    const out = await new GeoMCPClient(activeUrl.value).execute(req.skill, {
+      params: req.params, geocards: req.geocards, spatial: req.spatial,
       contractBinding: req.contractBinding
     })
-    lastRun.value = { busy: false, ok: true, skill: req.skill, result: out, baseUrl: nodeUrl.value }
+    lastRun.value = { busy: false, ok: true, skill: req.skill, result: out,
+      baseUrl: activeUrl.value, node: activeNode.value?.health?.node || activeUrl.value }
   } catch (e) {
     lastRun.value = {
-      busy: false, ok: false, skill: req.skill, baseUrl: nodeUrl.value,
+      busy: false, ok: false, skill: req.skill, baseUrl: activeUrl.value,
       error: { code: e.code ?? null, message: e.message, hint: e.hint || '', data: e.data ?? null }
     }
   }
 }
 
-/** 结果面板发现 GeoJSON → 上图（渲染器插件画，App 不关心是 2D 还是 3D）。
- *  Cesium 渲染器是异步的，这里统一 await。 */
+/** 结果面板发现 GeoJSON → 上图（渲染器插件画；图层带节点标签） */
 async function plot(payload) {
-  let l = mapRef.value?.render(payload.geojson, payload)
+  let l = mapRef.value?.render(payload.geojson, { ...payload, node: payload.node || lastRun.value?.node })
   if (l && typeof l.then === 'function') l = await l
-  if (l) layers.value = [...layers.value, l]
+  if (l) layers.value = [...layers.value, { ...l, node: payload.node || lastRun.value?.node }]
 }
 
 function onLayerRemoved(id) {
@@ -67,9 +74,10 @@ function onLayerRemoved(id) {
 
 <template>
   <div class="shell">
-    <NodeBar v-model="nodeUrl" :node="node" @connect="connect" />
+    <NodeBar :nodes="nodes" :active="activeUrl" :busy="busy" :error="connectError"
+             @connect="connect" @switch="switchTo" @remove="removeNode" />
     <main class="grid">
-      <SkillPanel class="col-left" :caps="node.caps" :disabled="!node.ok" @run="runSkill" />
+      <SkillPanel class="col-left" :caps="activeNode?.caps" :disabled="!activeNode" @run="runSkill" />
       <MapView ref="mapRef" :layers="layers" @remove-layer="onLayerRemoved" />
       <ResultPanel class="col-right" :run="lastRun" @plot="plot" />
     </main>

@@ -1,9 +1,12 @@
 <script setup>
 import { computed, ref } from 'vue'
+import { parseCsv } from '../lib/csv.js'
 
 const props = defineProps({ run: Object })
 const emit = defineEmits(['plot'])
 const fetchNote = ref('')
+/** 内联查看器：csv → 表格；html → iframe(blob)。新标签永远是备选，不是唯一出路。 */
+const viewer = ref(null)
 const COLORS = ['#3CE6B0', '#57D7FF', '#FFC65C', '#FF7A90', '#B48BFF']
 let colorIdx = 0
 
@@ -47,14 +50,27 @@ async function fetchArtifact(item) {
       fetchNote.value = `拉取失败（HTTP ${res.status}）：${body.error || '节点未提供 /artifact（SDK 过旧？）或路径越界'}`
       return
     }
+    const ctype = res.headers.get('content-type') || ''
     if (/\.geojson$/i.test(item.path)) {
       const fc = await res.json()
       emit('plot', { geojson: fc, name: item.key, color: COLORS[colorIdx++ % COLORS.length] })
       fetchNote.value = `${item.key} 已上图`
+    } else if (/\.csv$/i.test(item.path) || ctype.includes('text/csv')) {
+      const table = parseCsv(await res.text())
+      viewer.value = { kind: 'csv', name: item.key, table }
+      fetchNote.value = `${item.key} 内联预览（前 ${table.body.length} 行）`
+    } else if (/\.html?$/i.test(item.path) || ctype.includes('text/html')) {
+      const blob = await res.blob()
+      viewer.value = { kind: 'html', name: item.key, url: URL.createObjectURL(blob) }
+      fetchNote.value = `${item.key} 内联预览`
+    } else if (/\.tif+f?$/i.test(item.path)) {
+      // 诚实边界：浏览器里不解栅格，不假装能预览
+      viewer.value = { kind: 'note', name: item.key,
+        text: '栅格（GeoTIFF）不在浏览器内解码：请经平台交付物下载或本地工具打开。元数据见 outputs。' }
+      fetchNote.value = ''
     } else {
       const blob = await res.blob()
-      const url = URL.createObjectURL(blob)
-      window.open(url, '_blank')
+      window.open(URL.createObjectURL(blob), '_blank')
       fetchNote.value = `${item.key} 已在新标签打开`
     }
   } catch (e) {
@@ -88,6 +104,23 @@ async function fetchArtifact(item) {
         <button @click="fetchArtifact(a)">从节点拉取</button>
       </div>
       <p v-if="fetchNote" class="dim note">{{ fetchNote }}</p>
+      <div v-if="viewer" class="viewer">
+        <div class="vhead">
+          <strong class="mono">{{ viewer.name }}</strong>
+          <button v-if="viewer.kind === 'html'" @click="window.open(viewer.url, '_blank')">新标签打开</button>
+          <button @click="viewer = null">关闭</button>
+        </div>
+        <iframe v-if="viewer.kind === 'html'" :src="viewer.url" class="vframe" sandbox="allow-same-origin" />
+        <p v-else-if="viewer.kind === 'note'" class="dim note">{{ viewer.text }}</p>
+        <div v-else-if="viewer.kind === 'csv'" class="vtable">
+          <table>
+            <thead><tr><th v-for="h in viewer.table.header" :key="h">{{ h }}</th></tr></thead>
+            <tbody><tr v-for="(r, i) in viewer.table.body" :key="i">
+              <td v-for="(c, j) in r" :key="j">{{ c }}</td></tr></tbody>
+          </table>
+          <p v-if="viewer.table.truncated" class="dim note">已截断（仅预览）</p>
+        </div>
+      </div>
       <pre class="json">{{ pretty }}</pre>
     </template>
   </section>
@@ -101,6 +134,16 @@ async function fetchArtifact(item) {
 .row { display: flex; align-items: center; gap: 8px; margin: 6px 0; flex-wrap: wrap; }
 .path { font-size: 11.5px; max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .note { font-size: 12px; margin: 4px 0; }
+.viewer { border: 1px solid var(--line); border-radius: 9px; margin: 8px 0; overflow: hidden; }
+.vhead { display: flex; gap: 8px; align-items: center; padding: 6px 10px;
+  border-bottom: 1px solid var(--line); background: #0A1420; }
+.vhead strong { margin-right: auto; font-size: 12px; }
+.vframe { width: 100%; height: 320px; border: none; background: #fff; }
+.vtable { max-height: 300px; overflow: auto; }
+.vtable table { border-collapse: collapse; width: 100%; font-size: 12px; }
+.vtable th, .vtable td { border: 1px solid var(--line); padding: 3px 7px; text-align: left;
+  white-space: nowrap; }
+.vtable th { position: sticky; top: 0; background: #0A1420; color: var(--cyan); }
 .json { background: #0A1420; border: 1px solid var(--line); border-radius: 9px; padding: 9px;
   font-size: 12px; max-height: 46vh; overflow: auto; white-space: pre-wrap; word-break: break-all; }
 </style>

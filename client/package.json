@@ -1,8 +1,8 @@
 {
-  "name": "@geonexus/client",
+  "name": "geoharness",
   "private": true,
   "version": "0.1.0",
-  "description": "GeoNexus 轻客户端：连接 GeoNode，看图、跑技能、上图。渲染器是插件（内置 MapLibre/Cesium）。",
+  "description": "GeoHarness：GeoNexus 轻客户端。连节点、跑技能、上图、会话；渲染器与能力皆插件。",
   "type": "module",
   "engines": {
     "node": ">=20"

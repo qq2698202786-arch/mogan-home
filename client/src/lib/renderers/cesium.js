@@ -60,6 +60,12 @@ export const cesiumRenderer = {
           duration: 0.8
         })
       },
+      removeLayer(layerId) {
+        const ds = viewer.dataSources.getByName(layerId)[0]
+        if (ds) viewer.dataSources.remove(ds, true)
+        const i = sources.indexOf(ds)
+        if (i >= 0) sources.splice(i, 1)
+      },
       clear() {
         for (const ds of sources) viewer.dataSources.remove(ds, true)
         sources.length = 0

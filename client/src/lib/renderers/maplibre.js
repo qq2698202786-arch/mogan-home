@@ -75,6 +75,14 @@ export const maplibreRenderer = {
       fit(bbox) {
         map.fitBounds([[bbox[0], bbox[1]], [bbox[2], bbox[3]]], { padding: 48, duration: 600 })
       },
+      removeLayer(layerId) {
+        for (const suf of ['-fill', '-line', '-pt']) {
+          if (map.getLayer(layerId + suf)) map.removeLayer(layerId + suf)
+        }
+        const i = mine.indexOf(layerId)
+        if (i >= 0) mine.splice(i, 1)
+        if (map.getSource(layerId)) map.removeSource(layerId)
+      },
       clear() {
         for (const id of mine) {
           if (map.getLayer(id)) map.removeLayer(id)

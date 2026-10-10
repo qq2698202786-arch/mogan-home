@@ -41,7 +41,11 @@ async function render(geojson, meta = {}) {
   return { ...l, engine: engineId.value }
 }
 function clearAll() { renderer.value?.clear?.(); emit('remove-layer', '*') }
-defineExpose({ render })
+function remove(layerId) {
+  renderer.value?.removeLayer?.(layerId)
+  emit('remove-layer', layerId)
+}
+defineExpose({ render, remove })
 </script>
 
 <template>
@@ -53,6 +57,12 @@ defineExpose({ render })
       </select>
       <span class="dim">{{ (layers || []).length }} 层</span>
       <button @click="clearAll">清空图层</button>
+      <div v-if="(layers || []).length" class="chips">
+        <span v-for="l in layers" :key="l.layerId" class="chip">
+          {{ l.name }} <em class="dim">{{ l.node || '' }}</em>
+          <button class="x" title="移除该层" @click="remove(l.layerId)">×</button>
+        </span>
+      </div>
     </div>
     <div ref="box" class="mapbox" />
     <p v-if="engineError" class="errline">{{ engineError }}</p>
@@ -67,4 +77,9 @@ defineExpose({ render })
 .mapbox { flex: 1; min-height: 320px; }
 .errline { margin: 0; padding: 8px 12px; color: var(--rose); font-size: 12.5px;
   border-top: 1px solid var(--line); }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+.chip { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px;
+  border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; }
+.chip .x { border: none; background: none; padding: 0 2px; color: var(--dim); }
+.chip .x:hover { color: var(--rose); }
 </style>
