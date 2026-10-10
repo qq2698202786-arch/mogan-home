@@ -6,6 +6,9 @@ import SkillPanel from './components/SkillPanel.vue'
 import MapView from './components/MapView.vue'
 import ResultPanel from './components/ResultPanel.vue'
 import ChatPanel from './components/ChatPanel.vue'
+import PluginManager from './components/PluginManager.vue'
+import KnowledgePanel from './components/KnowledgePanel.vue'
+import { isEnabled } from './lib/plugins.js'
 
 /** 多节点：每个连过的节点留一份 health/caps，切换零成本（不重连）。 */
 const nodes = ref([])
@@ -16,6 +19,16 @@ const lastRun = ref(null)
 const mapRef = ref(null)
 const layers = ref([])
 const chatOpen = ref(false)
+const kgOpen = ref(false)
+const pluginOpen = ref(false)
+const pluginsVersion = ref(0)   // 插件启停后强制重算启用集合
+const chatOn = computed(() => isEnabled('panel.chat'))
+const kgOn = computed(() => isEnabled('knowledge.geokg'))
+function onPluginsChanged() {
+  pluginsVersion.value += 1
+  if (!chatOn.value) chatOpen.value = false
+  if (!kgOn.value) kgOpen.value = false
+}
 
 const activeNode = computed(() => nodes.value.find((n) => n.url === activeUrl.value) || null)
 
@@ -80,14 +93,21 @@ function onLayerRemoved(id) {
              @connect="connect" @switch="switchTo" @remove="removeNode" />
     <main class="grid">
       <SkillPanel class="col-left" :caps="activeNode?.caps" :disabled="!activeNode" @run="runSkill" />
-      <MapView ref="mapRef" :layers="layers" @remove-layer="onLayerRemoved" />
+      <MapView ref="mapRef" :layers="layers" :plugins-version="pluginsVersion"
+               @remove-layer="onLayerRemoved" />
       <ResultPanel class="col-right" :run="lastRun" @plot="plot" />
     </main>
-    <button class="chatfab" @click="chatOpen = !chatOpen">
-      {{ chatOpen ? '关闭会话' : '会话 💬' }}
-    </button>
-    <ChatPanel v-if="chatOpen" :caps="activeNode?.caps" :active-url="activeUrl"
+    <div class="fabs">
+      <button v-if="kgOn" @click="kgOpen = !kgOpen; chatOpen = false">知识库 📚</button>
+      <button v-if="chatOn" class="primary" @click="chatOpen = !chatOpen; kgOpen = false">
+        {{ chatOpen ? '关闭会话' : '会话 💬' }}
+      </button>
+      <button @click="pluginOpen = true">插件 🧩</button>
+    </div>
+    <ChatPanel v-if="chatOn && chatOpen" :caps="activeNode?.caps" :active-url="activeUrl"
                :client-factory="(u) => new GeoMCPClient(u)" />
+    <KnowledgePanel v-if="kgOn && kgOpen" class="kgfloat" />
+    <PluginManager v-if="pluginOpen" @close="pluginOpen = false" @changed="onPluginsChanged" />
   </div>
 </template>
 
@@ -96,8 +116,9 @@ function onLayerRemoved(id) {
 .grid { flex: 1; min-height: 0; display: grid; gap: 10px; padding: 10px;
   grid-template-columns: 320px minmax(0, 1fr) 340px; }
 .col-left, .col-right { min-height: 0; overflow: auto; }
-.chatfab { position: fixed; right: 16px; bottom: 16px; z-index: 50; border-radius: 999px;
-  padding: 9px 16px; border-color: var(--cyan); background: #0D1826; }
+.fabs { position: fixed; right: 16px; bottom: 16px; z-index: 50; display: flex; gap: 8px; }
+.fabs button { border-radius: 999px; padding: 9px 16px; background: #0D1826; }
+.kgfloat { position: fixed; right: 16px; bottom: 70px; z-index: 45; }
 @media (max-width: 1100px) {
   .grid { grid-template-columns: 1fr; grid-template-rows: auto 420px auto; }
 }

@@ -1,14 +1,36 @@
 <script setup>
-import { onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
-import { createRenderer, listRenderers } from '../lib/renderers/index.js'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { createRenderer } from '../lib/renderers/index.js'
+import { pluginsOfKind } from '../lib/plugins.js'
 
-const props = defineProps({ layers: Array })
+const props = defineProps({ layers: Array, pluginsVersion: Number })
 const emit = defineEmits(['remove-layer'])
 const box = ref(null)
 const renderer = shallowRef(null)
 const engineError = ref('')
-const engines = listRenderers()
-const engineId = ref(engines[0]?.id || '')
+/** 引擎列表 = **启用的渲染器插件**（不是写死的清单）：插件管理器里关掉就不出现。
+ *  pluginsVersion 是父组件传入的"插件状态已变"信号，用于重算这个列表。 */
+const engines = computed(() => {
+  void props.pluginsVersion
+  return pluginsOfKind('renderer').map((p) => p.renderer)
+})
+const engineId = ref(engines.value[0]?.id || '')
+
+// 启用集合变化：当前引擎被关掉就切到第一个可用引擎重开，没有可用引擎则明说
+watch(() => props.pluginsVersion, () => {
+  const list = engines.value
+  if (!list.length) {
+    renderer.value?.destroy?.()
+    renderer.value = null
+    engineError.value = '没有启用的渲染器插件（到「插件 🧩」里打开一个地图引擎）'
+    return
+  }
+  if (!list.some((e) => e.id === engineId.value)) {
+    engineId.value = list[0].id
+    boot(engineId.value)
+  }
+})
+
 
 let bootPromise = null
 async function boot(id) {
