@@ -106,7 +106,8 @@ function onLayerRemoved(id) {
     </div>
     <ChatPanel v-if="chatOn && chatOpen" :caps="activeNode?.caps" :active-url="activeUrl"
                :client-factory="(u) => new GeoMCPClient(u)" />
-    <KnowledgePanel v-if="kgOn && kgOpen" class="kgfloat" />
+    <KnowledgePanel v-if="kgOn && kgOpen" class="kgfloat" :caps="activeNode?.caps"
+                    :active-url="activeUrl" :client-factory="(u) => new GeoMCPClient(u)" />
     <PluginManager v-if="pluginOpen" @close="pluginOpen = false" @changed="onPluginsChanged" />
   </div>
 </template>

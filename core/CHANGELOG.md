@@ -195,6 +195,74 @@ project uses Semantic Versioning.
 
 ### Added
 
+- **`examples/plugin_geokg` — GeoKG as a real market plugin** (plan W2 +
+  "everything is a plugin"). A thin **adapter layer**, per GeoKG's own layering:
+  the domain content stays in the `GeoKG` package, the graph engine in
+  `geonexus-sdk`; the plugin only exposes `geokg.admin.*` (the same logic layer
+  the `geokg` CLI and `geokg-api` HTTP surface already share, so all three give
+  identical answers) as six skills — `geokg-search / -entity / -subgraph /
+  -types / -counts / -status` — plus a `type: knowledge` GeoCard so the
+  knowledge base itself is a discoverable product (non-spatial, correctly, so it
+  does not get faked onto a globe). **GeoKG is an optional dependency, not a
+  hard one**: the plugin loads without it and every skill then names the exact
+  fix (`pip install GeoKG`) instead of crashing or returning fake data. 8 tests;
+  installed through the real market chain (publish → pending+sha256 → approve →
+  `market install --target`) onto a node, which reported
+  `plugins: [{geokg, ok}]` and answered `geokg-search` with 450 real hits
+  (14 603 entities / 20 893 relations, dataset fingerprint in the payload).
+
+### Added
+
+- **GeoMCP V2: `federated_sources` cross-registry resolution** (plan W5, final
+  slice). References are `<registry_url>#<card_id>`; resolution is one-hop,
+  deduplicated, approved-only. Resolved cards join contract gating, their
+  provenance (source/card/owner/registry) lands in `result.federated` — also on
+  delegated results — and their owners feed the pushdown owner table, so
+  `push` can cross registry domains. Every resolution failure is **2009
+  FEDERATION_UNRESOLVED** (malformed / unreachable / unknown / unapproved /
+  bad schema); silent ignoring is forbidden. Contract gating now also runs
+  when a request carries *only* federated cards (the gate used to be keyed on
+  `geocards` alone — a real hole this slice closed). 7 tests incl. two-registry
+  fixtures and a federation×pushdown delegation case; conformance +1 vector.
+
+### Fixed
+
+- **`market install` used a non-wheel temp filename** — pip validates wheel
+  filename structure (`name-ver-pytag-abi-plat.whl`), so downloads now keep the
+  URL's basename (sanitised) inside a temp dir.
+- **Managed installs (`--target`) pass `--no-deps`** — the managed directory
+  holds only the plugin body; dependencies (like `geonexus-sdk`) come from the
+  node environment, otherwise a second conflicting SDK copy lands in the target.
+
+### Added
+
+- **GeoMCP V2: pushdown engine in `geo.execute`** (plan W5, slice 2).
+  `pushdown_spec.strategy` ∈ local|migrate(alias)|push|auto. `auto` compares
+  `data_bytes/bandwidth_bps` (pull data here) against `remote_queue_s` (run at
+  the data owner) and picks the cheaper side; missing estimates fall back to
+  `local` with a `missing-estimates` reason — the server never invents numbers
+  to make a decision. `push` resolves the owner through the bound registry and
+  reuses one-hop delegation; unresolvable owners raise the new **2008
+  PUSHDOWN_UNRESOLVED** (auto never does — it degrades with a reason). The
+  decision, both estimates and reasons land in the result under `pushdown`,
+  because "why did this run remotely" must always have an answer. Spec §1a and
+  conformance vector `execute-pushdown-bad-strategy` (2004) pin the semantics.
+  9 tests incl. a real two-node delegation case.
+
+### Added
+
+- **Public product market, registry side** (plan W2): the registry now holds
+  `plugin` entries — `(name, version)` identity like recipes, `install_ref`
+  (wheel URL or pip requirement), `sha256`, `plane`, and the same review
+  statuses as cards/recipes. Publishing always lands **pending**; HTTP routes
+  mirror the cards convention (no status = approved-only, `all` = everything).
+  `geonexus market publish/search/install/uninstall`: URL refs **require**
+  sha256 at publish (422 otherwise) and install verifies the downloaded bytes
+  **before** pip ever runs — market poisoning gets a closed door, not a warn.
+  `RegistryServer.start_in_thread` added (the R1 gap, closed). 13 tests.
+
+### Added
+
 - **Opt-in CORS for browser clients** — `GEONODE_CORS_ORIGINS` (comma list).
   Off by default: an unauthenticated node silently opening `geo.execute` to
   every browser on the internet is an incident, not a convenience. The

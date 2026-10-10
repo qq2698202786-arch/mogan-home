@@ -28,8 +28,7 @@ registerPlugin({
 })
 registerPlugin({
   id: 'knowledge.geokg', kind: 'knowledge', name: 'GeoKG 知识库',
-  description: '接 GeoKG 服务做知识检索；未配置端点时明示而不假装有数据', version: '0.1.0',
-  enabledByDefault: false
+  description: '节点装了 GeoKG 插件就零配置检索；否则退回 HTTP 端点或给出安装指引', version: '0.2.0'
 })
 
 // 渲染器工厂表由插件定义填充（MapView 只认"启用的渲染器插件"）
