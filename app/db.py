@@ -46,10 +46,37 @@ def get_db(path: Path | str | None = None) -> Iterator[sqlite3.Connection]:
         conn.close()
 
 
+#: 给已有数据库补列。`CREATE TABLE IF NOT EXISTS` 对已存在的表什么都不做，
+#: 所以 schema.sql 里新增的列必须在这里登记一次，老库启动时才会自动补上。
+#: 只允许"加列 + 默认值"这种向后兼容的变更；改类型、删列请写一次性脚本。
+ADDED_COLUMNS: list[tuple[str, str, str]] = [
+    ("users", "status", "TEXT NOT NULL DEFAULT 'active'"),
+    ("users", "last_ip", "TEXT"),
+    ("users", "geo_lat", "REAL"),
+    ("users", "geo_lon", "REAL"),
+    ("users", "geo_city", "TEXT"),
+    ("users", "geo_country", "TEXT"),
+    ("users", "geo_source", "TEXT"),
+    ("users", "geo_at", "TEXT"),
+]
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    for table, column, ddl in ADDED_COLUMNS:
+        existing = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+        if existing and column not in existing:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+
+
 def init_db(path: Path | str | None = None) -> None:
-    """建表（幂等）。schema.sql 全部使用 IF NOT EXISTS。"""
+    """建表并补列（幂等）。schema.sql 全部使用 IF NOT EXISTS。
+
+    顺序很重要：先给老表补列，再跑 schema——否则 schema 里引用新列的
+    索引会在老库上报 "no such column"。
+    """
     sql = SCHEMA_FILE.read_text(encoding="utf-8")
     with get_db(path) as conn:
+        _migrate(conn)
         conn.executescript(sql)
 
 

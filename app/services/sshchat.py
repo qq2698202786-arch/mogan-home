@@ -31,7 +31,7 @@ import asyncssh
 from ..config import settings
 from ..db import get_db, query_one
 from ..security import verify_password
-from . import chat
+from . import chat, geo
 
 logger = logging.getLogger(__name__)
 
@@ -73,14 +73,16 @@ class SSHServer(asyncssh.SSHServer):
             # 走一次等价耗时的哈希校验，避免"用户不存在时立刻返回"的时序特征
             verify_password(password, "pbkdf2_sha256$240000$AAAAAAAAAAAAAAAAAAAAAA==$AAAA")
             return False
-        return verify_password(password, user["password_hash"])
+        # 先校验口令再看状态：停用账号与口令错误对外表现一致，不泄露账号是否存在
+        return verify_password(password, user["password_hash"]) and user["status"] != "banned"
 
 
 def _lookup_user(username: str) -> dict[str, Any] | None:
     with get_db() as conn:
         return query_one(
             conn,
-            "SELECT id, username, display_name, password_hash FROM users WHERE username = ?",
+            "SELECT id, username, display_name, password_hash, status "
+            "FROM users WHERE username = ?",
             (username,),
         )
 
@@ -202,6 +204,15 @@ class ChatSession:
             self.write(f"\r\n{DIM}发送太快了，请稍等一秒。{RESET}")
             self.prompt()
             return False
+        # 每条消息都重读状态：会话期间被禁言 / 停用，下一条立即生效
+        fresh = _lookup_user(self.user["username"])
+        if fresh is None or fresh["status"] == "banned":
+            self.write(f"\r\n{DIM}账号已停用，会话结束。{RESET}\r\n")
+            return True
+        if fresh["status"] == "muted":
+            self.write(f"\r\n{DIM}你已被管理员禁言，暂时不能发言。{RESET}")
+            self.prompt()
+            return False
 
         payload = chat.post_message(
             room="lobby",
@@ -286,6 +297,12 @@ async def handle_process(process: asyncssh.SSHServerProcess) -> None:
         process.stdout.write("账号不存在。\r\n")
         process.exit(1)
         return
+
+    peer = process.get_extra_info("peername")
+    if peer:
+        # 终端用户同样出现在聊天室地图上
+        with contextlib.suppress(Exception):
+            await asyncio.to_thread(geo.record, user["id"], str(peer[0]))
 
     session = ChatSession(process, user)
     try:

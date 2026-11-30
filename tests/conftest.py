@@ -46,6 +46,9 @@ def clean_db():
     init_db()
     with get_db() as conn:
         for table in (
+            "audit_log",
+            "site_settings",
+            "geo_cache",
             "wall_likes",
             "wall_posts",
             "forum_replies",

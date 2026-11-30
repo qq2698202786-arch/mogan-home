@@ -26,11 +26,12 @@ FastAPI
 
 ## 2. 数据模型
 
-六组表，全部在 `app/schema.sql`：
+七组表，全部在 `app/schema.sql`：
 
 | 组 | 表 | 说明 |
 |---|---|---|
-| 账户 | `users` `sessions` | 口令 PBKDF2；会话只存 token 的 SHA-256 |
+| 账户 | `users` `sessions` | 口令 PBKDF2；会话只存 token 的 SHA-256；`status` 正常/禁言/停用；城市级位置 |
+| 管理 | `audit_log` `site_settings` `geo_cache` | 审计只追加；运行时开关；IP 解析缓存（含失败缓存） |
 | 动态 | `updates` | `status` 只有 draft / published 两态 |
 | 留言墙 | `wall_posts` `wall_likes` | 点赞用联合主键保证一人一次 |
 | 论坛 | `forum_categories` `forum_threads` `forum_replies` | 回复计数冗余在主题上 |
@@ -261,6 +262,37 @@ SSE 与 WebSocket 是长连接，uvicorn 默认无限等待连接关闭，
 * 系统至少保留一名管理员。
 
 前端也做了对应隐藏，但**真正的保证在服务端**——前端只是减少误操作。
+
+## 10.2 v1.1：权限、地图与云海
+
+**权限而非角色。** 接口统一写 `Depends(require_perm("content.moderate"))`，
+角色 → 权限的映射只在 `security.ROLE_PERMISSIONS` 一处。新增"只管广播的运营"
+这类角色只需改这张表。前端拿 `/api/auth/me` 返回的 `permissions` 决定显示哪些入口，
+但它只是减少误操作——每个接口都在服务端重新校验。
+
+**禁言与停用的生效时机。** 停用会删除该成员全部会话，`resolve_session` 再拦一道；
+禁言不踢线，但 WebSocket 与 SSH 每条消息都重新读取账号状态，
+所以"会话期间被禁言"下一条消息就生效，而不是等到重新登录。
+
+**审计在同一事务里写。** `audit.record(..., conn=conn)` 与业务写入共用连接：
+审核成功但日志没写上（或反过来）的情况不会出现。
+
+**运行时开关与环境变量分离。** `services/sitecfg.py` 存在 `site_settings` 表里，
+未设置的键回落到环境变量。端口、目录、密钥这类需要重启的配置仍只在环境变量里。
+
+**加列迁移。** `CREATE TABLE IF NOT EXISTS` 对已有表无效，所以新列登记在
+`db.ADDED_COLUMNS`，启动时 `ALTER TABLE ADD COLUMN` 补齐。只允许向后兼容的加列。
+
+**定位的隐私边界写在代码里。** 坐标写库前粗化到 0.1°；地图接口不含 IP；
+默认不调用任何外部服务。`X-Forwarded-For` 只在 `MOGAN_TRUST_PROXY=true` 时读取，
+而且取 `X-Real-IP` 或**最后一跳**——第一项是客户端自己可以伪造的。
+
+**地图不依赖瓦片。** 陆地是预生成的 1° 位图（约 11 KB，`earth-data.js`），
+canvas 画点阵、DOM 叠加图钉与气泡。气泡用 DOM：文字可选中、跟随主题、数量有上限
+（最新 6 条完整、14 条可见），邻近城市的气泡按新旧顺序向上避让并画引线。
+
+**云海只动 transform。** 一个 rAF 驱动全部云朵，只改合成层属性；页面隐藏时停止，
+`prefers-reduced-motion` 时静止，且始终有"列表"视图作为无动画的等价视图。
 
 ## 11. 明确的非目标
 

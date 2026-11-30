@@ -15,11 +15,11 @@
 | 模块 | 作用 | 关键设计 |
 |---|---|---|
 | **产品动态** | 版本发布与路线同步，替代散落的更新邮件 | 草稿/发布状态机，RSS 可直接订阅 |
-| **留言墙** | 文字 / 语音 / 视频寄语，团队情感连接 | 浏览器内录制，音视频先审后发 |
+| **留言墙** | 文字 / 照片 / 语音 / 视频寄语，每条化作一朵飘过莫干山的云 | 三层视差云海 + 列表视图；媒体先审后发，实时飘入 |
 | **技术论坛** | 架构讨论、踩坑记录、接口约定 | 分类 + 主题 + 回复，轻量 Markdown |
-| **聊天室** | 实时沟通，**支持 `ssh` 从终端进入** | 网页与终端共用一条消息流 |
+| **聊天室** | 实时沟通，**支持 `ssh` 从终端进入**；**地图视图**按登录地址把消息气泡放到发言人所在城市 | 网页与终端共用一条消息流；城市级定位、内置点阵地图（平面 / 地球） |
 | **广播** | 全员通知，可订阅短信 / 企业微信 | 通道适配器可插拔，未配置绝不假成功 |
-| **管理台** | 内容审核、发布、通道配置、成员管理 | 独立页面，仅管理员可见；接口层同样鉴权 |
+| **管理台** | 批量审核、论坛分类、聊天记录、成员角色与禁言 / 停用、站点开关、操作日志 | 按**权限**而非角色名鉴权（管理员 / 版主 / 成员）；所有管理操作留痕 |
 
 最有辨识度的是第三项：`ssh -p 2222 你的用户名@主机`，用门户同一套账号口令登录，
 进入一个行编辑聊天室。网页里发的消息会实时出现在终端里，反过来也一样。
@@ -57,16 +57,34 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 8088
 
 ## 3. 管理台（后台）
 
-地址：<http://127.0.0.1:8088/#/admin>。登录后点右上角头像 →「管理台」，导航栏也会出现「管理」（**仅管理员可见**，普通成员看不到这一项，接口也返回 403）。
+地址：<http://127.0.0.1:8088/#/admin>。登录后点右上角头像 →「管理台」，导航栏也会出现「管理」（**仅管理员与版主可见**，普通成员看不到这一项，接口也返回 403）。
+
+### 角色与权限
+
+接口只检查**权限**，角色只是权限的集合（定义在 `app/security.py` 的 `ROLE_PERMISSIONS`，管理台「站点设置」里有只读矩阵）：
+
+| 权限 | 成员 | 版主 | 管理员 |
+|---|:-:|:-:|:-:|
+| 审核留言、管理主题与回复、删除聊天消息 | | ✓ | ✓ |
+| 查看成员列表（含登录地址）、操作日志 | | ✓ | ✓ |
+| 调整角色、禁言 / 停用、重置口令、增删成员 | | | ✓ |
+| 产品动态、论坛分类、广播通道、站点开关 | | | ✓ |
+
+账号状态：**正常** / **禁言**（能看不能发：留言墙、论坛、网页聊天、SSH 一律拒绝，会话中途禁言下一条即生效）/ **停用**（立即踢下线，网页与 SSH 都不能再登录）。
+
+### 分区
 
 | 分区 | 能做什么 |
 |---|---|
-| 概览 | 成员/动态/主题/留言计数；待办清单（待审留言、动态草稿、未配置通道、投递异常） |
+| 概览 | 计数、近 14 天新内容趋势、待办清单、最近操作 |
+| 留言审核 | 待审 / 已通过 / 已隐藏 筛选 + 类型筛选 + 搜索；照片缩略图；**勾选批量**通过 / 隐藏 / 删除（删除同时删媒体文件） |
+| 论坛管理 | 分类增删改（有主题的分类拒绝删除）；主题置顶、锁定、移动分类、删除；回复可在帖子页直接删除 |
+| 聊天记录 | 搜索、删除（所有在线网页与地图同步消失） |
 | 产品动态 | 新建、编辑、发布/下架、删除；草稿只在管理台可见 |
-| 留言审核 | 待审 / 已通过 / 已隐藏 三态筛选，通过、隐藏、删除，可直接查看语音视频 |
-| 论坛管理 | 置顶、锁定、删除主题（回复级联删除） |
 | 广播与通道 | 配置 Webhook / 短信网关、连通性测试、启停、删除；查看投递记录 |
-| 成员 | 升/降管理员、移除成员（其内容保留，作者置空） |
+| 成员与权限 | 搜索与筛选；改角色、改状态、重置口令（一次性临时口令）、新建成员、手工校正地图位置、移除 |
+| 站点设置 | 留言审核、访客留言、开放注册、聊天地图四个开关，**即时生效**，覆盖环境变量初始值 |
+| 操作日志 | 所有管理操作（谁、何时、对什么、做了什么），按类型筛选 |
 
 ![管理台](docs/screenshots/admin-overview.png)
 
@@ -81,7 +99,7 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 8088
 > `python scripts/seed.py --admin 你的账号 --password '强口令' --no-demo-users`
 > 重新初始化，并关闭公开注册（`MOGAN_ALLOW_REGISTRATION=false`）。
 
-两条自我锁定防护：不能撤销自己的管理员权限；系统至少保留一名管理员。
+自我锁定防护：不能修改自己的角色与状态、不能删除自己；系统至少保留一名未停用的管理员。
 
 ## 4. 界面
 
@@ -153,9 +171,11 @@ mogan-home/
 │   ├── routers/           # 按业务域拆分，一个文件一个域（admin.py = 管理台接口）
 │   ├── services/          # 可复用能力：媒体、投递、聊天、SSH
 │   └── web/               # 前端（index.html + assets，含 admin.js 管理台）
-├── scripts/               # dev.sh 启动、seed.py 初始化
-├── deploy/                # systemd / nginx / 环境变量示例
-├── tests/                 # 93 个用例
+├── scripts/               # dev.sh 启动、seed.py 初始化、bootstrap.py 容器首启、build_earth.py 地图数据
+├── deploy/                # systemd / nginx / 环境变量示例、docker-entrypoint.sh、docker.env.example
+├── Dockerfile             # 运行镜像（非 root、/data 卷、健康检查）
+├── docker-compose.yml     # 一条命令部署
+├── tests/                 # 129 个用例
 └── data/                  # 运行时生成：数据库、媒体、密钥（已 gitignore）
 ```
 
@@ -181,11 +201,59 @@ MOGAN_SECRET_KEY=$(python -c "import secrets;print(secrets.token_urlsafe(48))")
 | `MOGAN_WALL_REVIEW` | true | 留言墙是否审核 |
 | `MOGAN_WALL_GUEST` | true | 是否允许未登录访客留言 |
 | `MOGAN_ALLOW_REGISTRATION` | true | 是否开放注册 |
-| `MOGAN_MAX_UPLOAD_MB` | 64 | 单个音视频上限 |
+| `MOGAN_MAX_UPLOAD_MB` | 64 | 单个照片 / 音视频上限 |
+| `MOGAN_GEO_HOME` | `30.56,119.87,莫干山` | 内网地址成员在地图上的位置 |
+| `MOGAN_GEOIP_DB` | 空 | MaxMind GeoLite2-City.mmdb 路径（离线定位，需 `pip install maxminddb`） |
+| `MOGAN_GEOIP_URL` | 空 | 在线定位接口模板，如 `https://ipwho.is/{ip}`；**会把成员 IP 发给第三方** |
+| `MOGAN_TRUST_PROXY` | false | 反代后置 true，按 `X-Real-IP` 取真实地址 |
+
+留言审核、访客留言、开放注册三项环境变量只是**初始值**，管理台改过后以管理台为准。
+
+### 聊天室地图的定位
+
+按成员**最近一次登录**（网页登录、打开聊天室、SSH 接入）的来源 IP 解析，顺序：
+内网 / 本机地址 → `MOGAN_GEO_HOME`；否则本地 mmdb；否则在线接口；都没有则**不显示**（不猜）。
+坐标在写库前粗化到 0.1°（约 10 km），地图接口不返回 IP；IP 只有版主 / 管理员在成员列表里能看到。
+走 VPN 的同事可由管理员手工校正位置，手工值不会被之后的登录覆盖。地图本身是内置的 Natural Earth 点阵
+（`scripts/build_earth.py` 生成），不请求任何外部瓦片。
 
 ---
 
 ## 8. 部署
+
+### 8.1 Docker（推荐）
+
+```bash
+cp deploy/docker.env.example .env      # 至少改 MOGAN_PUBLIC_URL；可设 MOGAN_ADMIN_PASSWORD
+docker compose up -d --build
+docker compose logs mogan-home          # 未设口令时，初始管理员口令打印在这里
+```
+
+打开 `MOGAN_PUBLIC_URL`（默认 <http://localhost:8088>），SSH 聊天室在 2222 端口。
+
+| 要点 | 说明 |
+|---|---|
+| 数据 | 全部在命名卷 `mogan-data`（容器内 `/data`）：SQLite、媒体、会话密钥、SSH 主机密钥 |
+| 首次启动 | 空库才初始化：用 `MOGAN_ADMIN_PASSWORD` 建管理员；未设置则随机生成，打印到日志并存于 `/data/initial-admin-password`（0600，改密后删除）。已有数据时**绝不**改动任何口令 |
+| 演示数据 | `MOGAN_DEMO_DATA=true` 才创建 lin / zhou / chen（公开口令），默认关闭 |
+| 暴露范围 | `MOGAN_BIND` 控制宿主机监听地址：`127.0.0.1`（只给本机反代）、Tailscale 地址（只在 tailnet 可见）或 `0.0.0.0` |
+| SSH 命令展示 | 容器里监听 `0.0.0.0`，聊天页展示的地址取 `MOGAN_SSH_PUBLIC_HOST`，留空则取 `MOGAN_PUBLIC_URL` 的主机名 |
+| 离线定位 | 把 `GeoLite2-City.mmdb` 放进 `./geoip/`，取消 compose 里对应挂载的注释，并设 `MOGAN_GEOIP_DB=/geoip/GeoLite2-City.mmdb`（镜像已含 maxminddb） |
+| 升级 | `git pull && docker compose up -d --build`；老库启动时自动补列 |
+| 停机 | `stop_grace_period: 15s` 配合 uvicorn `--timeout-graceful-shutdown 10`，长连接不会让 `docker stop` 挂住 |
+
+备份（SQLite 在线一致性备份 + 媒体）：
+
+```bash
+docker compose exec mogan-home python -c "import sqlite3;s=sqlite3.connect('/data/mogan_home.db');d=sqlite3.connect('/data/backup.db');s.backup(d)"
+docker run --rm -v mogan-home_mogan-data:/data -v "$PWD":/out alpine tar czf /out/mogan-backup.tgz -C /data backup.db media
+```
+
+放在 nginx 后面时：`MOGAN_BIND=127.0.0.1`、`MOGAN_TRUST_PROXY=true`，nginx 配置沿用 `deploy/nginx.conf.example`。
+
+镜像以非 root（uid 10001）运行，自带 `HEALTHCHECK`（`/health`）。
+
+### 8.2 systemd（不用容器）
 
 ```bash
 # 1) 代码与依赖
@@ -263,7 +331,7 @@ source .venv/bin/activate
 pytest -q
 ```
 
-当前 **93 个用例**，覆盖：
+当前 **129 个用例**，覆盖：
 
 * 账户：注册、登录、口令哈希、会话过期、改密后旧会话失效
 * 动态：草稿不外泄、发布状态机、RSS、slug 冲突、**发布触发实时事件**
@@ -273,6 +341,11 @@ pytest -q
 * SSE / 总线：帧格式、慢消费者丢弃策略
 * SSH：真实 TCP 连接、错误口令拒绝、**`/quit` 只关会话不杀进程**、两个会话互通
 * 管理台：普通成员访问 403、不能撤销自己的管理员、不能删掉最后一个管理员、删成员后内容保留
+* 权限：版主能审核不能管成员；禁言后三处都不能发言；停用立即踢线且口令错误时仍返回 401
+* 留言墙 v1.1：照片类型与魔数、SVG 拒收、`audio/webm` 不被误判为视频、批量审核写审计、删除连带删媒体、站点开关即时生效
+* 地图：内网落"家"、公网无来源不瞎猜、在线结果粗化且缓存、手工位置不被覆盖、IP 不外泄、`X-Forwarded-For` 伪造无效
+* 迁移：v1.0 老库启动时自动补列
+* Docker：首启用给定 / 生成的口令建管理员且口令文件为 0600、**已有数据时不覆盖口令**、SSH 展示地址不出现 0.0.0.0、Dockerfile 只引用存在的文件、compose 传入的变量都被应用读取
 * 前端：index 引用的每个资源都可取到、模块 import 目标存在、CSS 括号配平
 
 测试使用独立临时数据目录（`tests/conftest.py` 强制覆盖 `MOGAN_DATA_DIR`），
@@ -289,6 +362,9 @@ pytest -q
   未配置时投递结果为 `skipped` 并在后台明示，绝不假装已发送。
 * **媒体不做转码**。按上传原样存储，依赖浏览器 `MediaRecorder` 产出 webm；
   Safari 老版本可能录制失败，此时会给出提示而不是静默失败。
+* **定位只到城市级，且依赖 IP**。VPN、移动网络出口会让人"出现在别的城市"；
+  默认未配置任何定位来源时，只有内网成员会出现在地图上。
+* **界面文案以中文为主**，导航与页头配有英文副标题；尚未做完整的多语言切换。
 * **审核是人工的**。没有自动内容识别——团队门户规模下，人比模型更合适。
 * **SSH 仅密码认证**，未开放公钥上传（避免任意公钥入驻）。
   如需公钥，应由管理员侧导入而不是让用户自助上传。

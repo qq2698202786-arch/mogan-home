@@ -134,7 +134,8 @@ def seed(admin: str, password: str, demo_users: bool, categories_only: bool) -> 
                    VALUES (?,?,?,'admin',168,?,?)""",
                 (admin, "管理员", hash_password(password), "门户维护者", now),
             )
-            print(f"已创建管理员 {admin}（口令：{password}）")
+            # 不回显口令：容器里 seed 由 bootstrap 调用，口令来自环境变量，打印出来就进了日志
+            print(f"已创建管理员 {admin}")
         else:
             admin_id = admin_row["id"]
             print(f"管理员 {admin} 已存在，跳过")
@@ -142,10 +143,12 @@ def seed(admin: str, password: str, demo_users: bool, categories_only: bool) -> 
         # 演示成员
         member_ids = []
         if demo_users:
-            for uname, dname, hue, bio in [
-                ("lin", "林", 150, "做协议的那一个"),
-                ("zhou", "周", 210, "前端 / 设计"),
-                ("chen", "陈", 24, "数据接入"),
+            # 演示位置让聊天室地图第一次打开就有人。source='seed' 表示"演示值"：
+            # 成员真正登录后会被按 IP 解析的位置覆盖（与手工校正的 manual 不同）。
+            for uname, dname, hue, bio, (lat, lon, city, country) in [
+                ("lin", "林", 150, "做协议的那一个", (30.3, 120.2, "杭州", "中国")),
+                ("zhou", "周", 210, "前端 / 设计", (39.9, 116.4, "北京", "中国")),
+                ("chen", "陈", 24, "数据接入", (48.1, 11.6, "慕尼黑", "德国")),
             ]:
                 row = query_one(conn, "SELECT id FROM users WHERE username = ?", (uname,))
                 if row:
@@ -153,9 +156,10 @@ def seed(admin: str, password: str, demo_users: bool, categories_only: bool) -> 
                     continue
                 mid = insert(
                     conn,
-                    """INSERT INTO users (username, display_name, password_hash, role, avatar_hue, bio, created_at)
-                       VALUES (?,?,?,'member',?,?,?)""",
-                    (uname, dname, hash_password("demo12345"), hue, bio, now),
+                    """INSERT INTO users (username, display_name, password_hash, role, avatar_hue, bio, created_at,
+                                          geo_lat, geo_lon, geo_city, geo_country, geo_source, geo_at)
+                       VALUES (?,?,?,'member',?,?,?,?,?,?,?,'seed',?)""",
+                    (uname, dname, hash_password("demo12345"), hue, bio, now, lat, lon, city, country, now),
                 )
                 member_ids.append(mid)
             print("已创建演示成员：lin / zhou / chen（口令 demo12345）")
@@ -260,6 +264,21 @@ def seed(admin: str, password: str, demo_users: bool, categories_only: bool) -> 
                     (tid, admin_id, "补充得好，已加进文档。", now),
                 )
                 conn.execute("UPDATE forum_threads SET reply_count = 1 WHERE id = ?", (tid,))
+
+        # 聊天：几句开场白，地图视图里每个人头顶都有一个气泡
+        if member_ids and not query_all(conn, "SELECT id FROM chat_messages LIMIT 1"):
+            lines = [
+                (member_ids[0], "林", "GeoCard 契约今天合进主干了，大家拉一下。"),
+                (member_ids[1], "周", "新的地图视图上线啦，看看你在哪儿 👀"),
+                (member_ids[2], "陈", "慕尼黑这边早上好，OGE 的数据接入跑通了。"),
+            ]
+            for author_id, name, body in lines:
+                insert(
+                    conn,
+                    """INSERT INTO chat_messages (room, author_id, display_name, body, source, created_at)
+                       VALUES ('lobby',?,?,?,'web',?)""",
+                    (author_id, name, body, now),
+                )
 
         # 广播
         if not query_all(conn, "SELECT id FROM broadcast_messages LIMIT 1"):

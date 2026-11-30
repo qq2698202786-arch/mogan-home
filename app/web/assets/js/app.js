@@ -5,7 +5,7 @@
  * 部署到任何静态主机或反向代理后面都能工作。
  */
 
-import { api, ApiError, subscribeEvents } from "./api.js";
+import { api, ApiError, can, emitAppEvent, subscribeEvents } from "./api.js";
 import { avatar, closeModal, esc, openModal, toast } from "./ui.js";
 import * as views from "./views.js";
 import { renderAdmin } from "./admin.js";
@@ -45,9 +45,9 @@ function paintOnline(count) {
 }
 
 function paintUser() {
-  // 管理入口只对管理员出现；普通成员看不到这个导航项
+  // 管理入口只对有管理台权限的人（管理员 / 版主）出现；普通成员看不到这个导航项
   const adminLink = document.getElementById("nav-admin");
-  if (adminLink) adminLink.hidden = !(state.user && state.user.role === "admin");
+  if (adminLink) adminLink.hidden = !can(state.user, "console");
 
   const slot = document.getElementById("user-slot");
   if (!state.user) {
@@ -60,7 +60,7 @@ function paintUser() {
     <button class="icon-btn" id="user-menu" style="width:auto;padding:0 6px 0 3px;gap:7px;display:inline-flex;align-items:center;border-radius:999px"
             title="${esc(u.display_name)}">
       ${avatar(u.display_name, u.avatar_hue, 26)}
-      ${u.role === "admin" ? '<span style="font-size:10px;letter-spacing:.08em;color:var(--clay);padding-right:6px">ADMIN</span>' : '<span style="width:6px"></span>'}
+      ${u.role !== "member" ? `<span style="font-size:10px;font-weight:700;letter-spacing:.1em;padding-right:8px" class="grad-text">${u.role === "admin" ? "ADMIN" : "MOD"}</span>` : '<span style="width:6px"></span>'}
     </button>`;
   document.getElementById("user-menu").onclick = () => openUserMenu();
 }
@@ -68,10 +68,13 @@ function paintUser() {
 function openUserMenu() {
   const u = state.user;
   openModal(
-    `<h2>${esc(u.display_name)}</h2>
-     <p class="modal__sub">@${esc(u.username)} · ${u.role === "admin" ? "管理员" : "成员"}</p>
+    `<div style="display:flex;gap:14px;align-items:center;margin-bottom:20px">
+       ${avatar(u.display_name, u.avatar_hue, 52)}
+       <div><h2 style="margin:0">${esc(u.display_name)}</h2>
+       <p class="modal__sub" style="margin:2px 0 0">@${esc(u.username)} · ${{ admin: "管理员", moderator: "版主" }[u.role] || "成员"}${u.status === "muted" ? " · 已禁言" : ""}</p></div>
+     </div>
      <div style="display:flex;flex-direction:column;gap:8px">
-       ${u.role === "admin" ? '<a class="btn btn--primary" href="#/admin" data-close>管理台</a>' : ""}
+       ${can(u, "console") ? '<a class="btn btn--primary" href="#/admin" data-close>管理台 · Console</a>' : ""}
        <a class="btn" href="#/about" data-close>团队成员</a>
        <button class="btn" id="change-pwd">修改口令</button>
        <button class="btn btn--danger" id="logout">退出登录</button>
@@ -135,7 +138,12 @@ function openPasswordForm() {
 // ── 登录 / 注册 ─────────────────────────────────────────────────────────
 function openAuth(mode = "login") {
   openModal(
-    `<div class="tabs" role="tablist">
+    `<div style="text-align:center;margin:4px 0 22px">
+       <span class="brand__seal" style="width:52px;height:52px;font-size:24px;margin:0 auto 14px" aria-hidden="true">莫</span>
+       <h2>欢迎回家 <span class="serif-em muted">Welcome home</span></h2>
+       <p class="modal__sub" style="margin:4px 0 0">用门户账号登录，网页与终端通用。</p>
+     </div>
+     <div class="tabs" role="tablist">
        <button role="tab" aria-selected="${mode === "login"}" data-tab="login">登录</button>
        <button role="tab" aria-selected="${mode === "register"}" data-tab="register">注册</button>
      </div>
@@ -293,21 +301,17 @@ async function route() {
 
 // ── 实时通知 ────────────────────────────────────────────────────────────
 function startEvents() {
-  subscribeEvents(["broadcast", "update.published", "wall.post"], (kind, payload) => {
+  const kinds = ["broadcast", "update.published", "wall.post", "wall.like", "wall.remove"];
+  subscribeEvents(kinds, (kind, payload) => {
     if (kind === "broadcast") {
       showBanner(payload);
       toast(`📢 ${payload.title}`);
     } else if (kind === "update.published") {
       toast(`新版本发布：${payload.title}`);
       if (currentPath() === "/") route();
-    } else if (kind === "wall.post" && currentPath() === "/wall") {
-      // 静默刷新，让人感觉"墙是活的"
-      const grid = document.getElementById("wall-grid");
-      if (grid) {
-        const id = `wall-refresh-${Date.now()}`;
-        grid.setAttribute("data-refresh", id);
-      }
     }
+    // 其余事件转交给当前视图（留言墙会让新云飘进来、点赞的云长大）
+    emitAppEvent(kind, payload);
   });
 }
 

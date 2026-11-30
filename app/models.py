@@ -11,7 +11,9 @@ from typing import Literal
 from pydantic import BaseModel, Field, field_validator
 
 Level = Literal["info", "important", "urgent"]
-WallKind = Literal["text", "audio", "video"]
+WallKind = Literal["text", "image", "audio", "video"]
+Role = Literal["member", "moderator", "admin"]
+AccountStatus = Literal["active", "muted", "banned"]
 PostStatus = Literal["pending", "approved", "hidden"]
 
 
@@ -45,6 +47,9 @@ class UserOut(BaseModel):
     role: str
     avatar_hue: int
     bio: str | None = None
+    status: str = "active"
+    #: 前端据此决定显示哪些管理入口；真正的校验始终在服务端
+    permissions: list[str] = Field(default_factory=list)
 
 
 # ── 产品动态 ─────────────────────────────────────────────────────────────
@@ -119,3 +124,40 @@ class ChannelIn(BaseModel):
 class ChatIn(BaseModel):
     body: str = Field(min_length=1, max_length=1000)
     room: str = Field(default="lobby", max_length=32)
+
+
+# ── 管理台 ───────────────────────────────────────────────────────────────
+
+
+class MemberPatchIn(BaseModel):
+    role: Role | None = None
+    status: AccountStatus | None = None
+    display_name: str | None = Field(default=None, min_length=1, max_length=32)
+
+
+class MemberCreateIn(RegisterIn):
+    role: Role = "member"
+
+
+class GeoIn(BaseModel):
+    """手工校正成员位置。lat/lon 都为空表示清除，回到按 IP 解析。"""
+
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lon: float | None = Field(default=None, ge=-180, le=180)
+    city: str | None = Field(default=None, max_length=40)
+
+
+class WallBatchIn(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=200)
+    action: Literal["approve", "hide", "delete"]
+
+
+class CategoryIn(BaseModel):
+    slug: str = Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,39}$")
+    name: str = Field(min_length=1, max_length=40)
+    description: str | None = Field(default=None, max_length=200)
+    sort: int = 0
+
+
+class SettingsIn(BaseModel):
+    values: dict[str, bool]

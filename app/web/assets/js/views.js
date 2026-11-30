@@ -1,11 +1,16 @@
 /**
  * 视图层。每个 render* 负责：拉数据 → 生成 HTML → 绑定交互。
  * 没有虚拟 DOM：直接操作 DOM 反而更直观，页面复杂度也不支持引入框架。
+ *
+ * 带动画或长连接的视图（首页地球、云海、聊天地图）必须在 ctx.onLeave 里
+ * 释放资源，否则切页后 rAF 与 WebSocket 会继续在后台跑。
  */
 
-import { api, ApiError } from "./api.js";
+import { api, ApiError, can, onAppEvent } from "./api.js";
+import { createEarth } from "./earth.js";
+import { createSky } from "./sky.js";
 import {
-  avatar, clock, empty, esc, fromNow, mdLite, openModal, skeleton, toast, val,
+  avatar, clock, closeModal, empty, esc, fromNow, mdLite, openModal, skeleton, toast, val,
 } from "./ui.js";
 
 // 注意参数顺序：调用点统一写成 $("#id", root)，所以 selector 在前。
@@ -26,60 +31,141 @@ function fail(node, err) {
   node.innerHTML = `<div class="empty">${esc(message)}</div>`;
 }
 
+/** 页头：英文眉题 + 中文标题。参数都是代码里的字面量，不含用户输入。 */
+function pageHead(en, title, desc = "", actions = "") {
+  return `
+    <div class="page-head">
+      <div>
+        <div class="eyebrow">${en}</div>
+        <h1>${title}</h1>
+        ${desc ? `<p>${desc}</p>` : ""}
+      </div>
+      ${actions ? `<div class="page-head__actions">${actions}</div>` : ""}
+    </div>`;
+}
+
+/** 数字滚动到目标值：首页统计的"活着"的感觉 */
+function countUp(node, target) {
+  const end = Number(target) || 0;
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches || end === 0) {
+    node.textContent = String(end);
+    return;
+  }
+  const t0 = performance.now();
+  const step = (now) => {
+    const k = Math.min(1, (now - t0) / 900);
+    node.textContent = String(Math.round(end * (1 - Math.pow(1 - k, 3))));
+    if (k < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+const loginLink = (ctx, root, id = "need-login") => {
+  $(`#${id}`, root)?.addEventListener("click", (evt) => {
+    evt.preventDefault();
+    ctx.openAuth?.();
+  });
+};
+
 // ── 首页 ────────────────────────────────────────────────────────────────
 export async function renderHome(root, _params, ctx) {
   root.innerHTML = `
     <section class="hero">
       <div>
-        <div class="eyebrow">Mogan Earth · 开发团队门户</div>
-        <h1 class="hero__title">让每一个节点，<br>都有人<em>回应</em>。</h1>
+        <div class="eyebrow">Mogan Earth · Team Portal</div>
+        <h1 class="hero__title">让每一个节点，<br>都有人<em>回应</em>。
+          <span class="hero__en">Every node on Earth, answered by someone.</span></h1>
         <p class="hero__lead">
           这里是莫干地球平台开发团队的公共客厅。技术在这里讨论，进展在这里同步，
-          想法与情绪都可以留在这里——无论你从浏览器，还是从终端 <code class="mono">ssh</code> 进来。
+          想法与情绪都可以化作一朵云——无论你从浏览器，还是从终端 <code class="mono">ssh</code> 进来。
         </p>
         <div class="hero__actions">
-          <a class="btn btn--primary" href="#/wall">去留言墙写一句</a>
-          <a class="btn" href="#/chat">进入聊天室</a>
+          <a class="btn btn--primary" href="#/wall">☁️ 放飞一朵云</a>
+          <a class="btn" href="#/chat">🌏 进入地图聊天室</a>
           <a class="btn btn--ghost" href="#/forum">看技术帖 →</a>
         </div>
       </div>
-      <aside class="hero__side">
-        <div>
-          <div class="eyebrow" style="margin-bottom:14px">社区概况</div>
-          <div class="stat-grid" id="home-stats">${skeleton(1)}</div>
-        </div>
-        <div id="home-side-broadcast"></div>
-      </aside>
+      <div class="hero__globe" id="home-globe">
+        <span class="pill hero__globe-caption" id="home-globe-caption"><span class="pill__dot"></span>团队分布加载中…</span>
+      </div>
     </section>
+    <div class="hero__side" id="home-stats">${skeleton(1)}</div>
+
+    <div class="section-title"><h2>三种方式，和团队保持连接</h2></div>
+    <div class="feature-grid">
+      <a class="feature" href="#/wall">
+        <span class="feature__arrow">↗</span>
+        <div class="feature__icon">☁️</div>
+        <h3>留言墙 · Clouds</h3>
+        <p>文字、照片、语音、视频，每一条都是飘过莫干山的一朵云。</p>
+      </a>
+      <a class="feature" href="#/chat">
+        <span class="feature__arrow">↗</span>
+        <div class="feature__icon" style="background:var(--bamboo-soft)">🌏</div>
+        <h3>聊天室 · Live Map</h3>
+        <p>消息以气泡出现在同事所在的城市，网页与 SSH 终端实时互通。</p>
+      </a>
+      <a class="feature" href="#/forum">
+        <span class="feature__arrow">↗</span>
+        <div class="feature__icon" style="background:color-mix(in srgb,var(--violet) 14%,transparent)">🧭</div>
+        <h3>技术论坛 · Forum</h3>
+        <p>架构讨论、踩坑记录、接口约定，沉淀下来的才是团队的记忆。</p>
+      </a>
+    </div>
 
     <div class="section-title">
       <h2>最新产品动态</h2>
-      <span>按发布时间排序</span>
+      <span>Release notes</span>
       <a class="btn btn--ghost btn--sm" style="margin-left:auto" href="/feed.xml" target="_blank" rel="noopener">RSS</a>
     </div>
     <div class="list" id="home-updates">${skeleton(3)}</div>
 
-    <div class="section-title"><h2>社区里正在发生</h2></div>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:18px" id="home-community">
+    <div class="section-title"><h2>社区里正在发生</h2><span>Happening now</span></div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px" id="home-community">
       <div class="card">${skeleton(2)}</div>
       <div class="card">${skeleton(2)}</div>
     </div>
   `;
 
+  // 地球：首页用紧凑模式（小圆点 + 飞线），不显示气泡
+  const globeBox = $("#home-globe", root);
+  const earth = createEarth(globeBox, { projection: "globe", compact: true, arcs: true });
+  ctx.onLeave = () => earth.destroy();
+  api
+    .chatGeo()
+    .then((g) => {
+      if (!g.enabled) {
+        $("#home-globe-caption", root).textContent = "Mogan Earth";
+        return;
+      }
+      earth.setHome(g.home);
+      earth.setPeople(g.people);
+      const cities = new Set(g.people.map((p) => p.geo?.city).filter(Boolean));
+      $("#home-globe-caption", root).innerHTML =
+        `<span class="pill__dot"></span>${g.people.length} 位成员 · ${cities.size} 座城市`;
+    })
+    .catch(() => {
+      $("#home-globe-caption", root).textContent = "Mogan Earth";
+    });
+
   try {
     const stats = await api.stats();
     ctx.stats = stats;
-    $("#home-stats", root).innerHTML = [
-      [stats.members, "团队成员"],
-      [stats.updates, "版本动态"],
-      [stats.threads, "技术主题"],
-      [stats.wall, "墙留言"],
+    const box = $("#home-stats", root);
+    box.innerHTML = [
+      [stats.members, "团队成员", "Members"],
+      [stats.updates, "版本动态", "Releases"],
+      [stats.threads, "技术主题", "Threads"],
+      [stats.wall, "天上的云", "Clouds"],
     ]
       .map(
-        ([n, label]) =>
-          `<div><div class="stat__num">${esc(n ?? 0)}</div><div class="stat__label">${esc(label)}</div></div>`,
+        ([, label, en]) =>
+          `<div class="stat"><div class="stat__num">0</div><div class="stat__label"><small>${en}</small>${label}</div></div>`,
       )
       .join("");
+    [stats.members, stats.updates, stats.threads, stats.wall].forEach((n, i) =>
+      countUp(box.querySelectorAll(".stat__num")[i], n),
+    );
     ctx.paintOnline?.(stats.online);
   } catch {
     $("#home-stats", root).innerHTML = empty("概况加载失败");
@@ -105,13 +191,13 @@ export async function renderHome(root, _params, ctx) {
         </a>`,
           )
           .join("")
-      : empty("还没有发布动态。管理员可在「动态」页右上角发布第一条。");
+      : empty("还没有发布动态。管理员可在管理台发布第一条。");
   } catch (err) {
     fail($("#home-updates", root), err);
   }
 
   try {
-    const [threads, wall] = await Promise.all([api.threads({ limit: 3 }), api.wall({ limit: 2 })]);
+    const [threads, wall] = await Promise.all([api.threads({ limit: 4 }), api.wall({ limit: 4 })]);
     $("#home-community", root).innerHTML = `
       <div class="card">
         <div class="panel-title"><h3>活跃讨论</h3><a class="small muted" href="#/forum">全部 →</a></div>
@@ -120,9 +206,9 @@ export async function renderHome(root, _params, ctx) {
             ? threads.items
                 .map(
                   (t) => `
-          <a class="row row--link" href="#/forum/t/${t.id}" style="padding:12px 0">
+          <a class="row row--link" href="#/forum/t/${t.id}" style="padding:12px 4px">
             <div style="flex:1;min-width:0">
-              <div class="row__title" style="font-size:15px">${esc(t.title)}</div>
+              <div class="row__title" style="font-size:14.5px">${esc(t.title)}</div>
               <div class="row__meta" style="margin:3px 0 0">
                 <span>${esc(t.author_name || "匿名")}</span>
                 <span>${t.reply_count} 回复</span>
@@ -136,20 +222,23 @@ export async function renderHome(root, _params, ctx) {
         }
       </div>
       <div class="card">
-        <div class="panel-title"><h3>墙上的话</h3><a class="small muted" href="#/wall">全部 →</a></div>
+        <div class="panel-title"><h3>天上的云</h3><a class="small muted" href="#/wall">全部 →</a></div>
         ${
           wall.items.length
             ? wall.items
                 .map(
                   (p) => `
-          <div style="padding:11px 0;border-top:1px solid var(--line)">
-            <div class="row__meta" style="margin:0 0 4px">${avatar(p.user_name || p.guest_name || "访客", p.avatar_hue || 200, 20)}
-              <span>${esc(p.user_name || p.guest_name || "访客")}</span></div>
-            <div style="font-family:var(--font-display);font-size:14px;line-height:1.7">${esc((p.text || "").slice(0, 60))}${(p.text || "").length > 60 ? "…" : ""}</div>
-          </div>`,
+          <a href="#/wall" style="display:flex;gap:10px;padding:11px 0;border-top:1px solid var(--line)">
+            ${avatar(p.user_name || p.guest_name || "访客", p.avatar_hue || 200, 26)}
+            <div style="min-width:0">
+              <div class="small" style="font-weight:600">${esc(p.user_name || p.guest_name || "访客")}
+                <span class="muted" style="font-weight:400">${p.kind !== "text" ? `· ${{ image: "照片", audio: "语音", video: "视频" }[p.kind]}` : ""}</span></div>
+              <div style="font-size:14px;line-height:1.6">${esc((p.text || "").slice(0, 60))}${(p.text || "").length > 60 ? "…" : ""}</div>
+            </div>
+          </a>`,
                 )
                 .join("")
-            : `<div class="muted small">墙还是空的，去写第一句。</div>`
+            : `<div class="muted small">天空还是空的，去放飞第一朵云。</div>`
         }
       </div>`;
   } catch {
@@ -171,7 +260,7 @@ export async function renderUpdate(root, params) {
         <span>${esc(u.author || "")}</span>
       </div>
       <h1>${esc(u.title)}</h1>
-      <p class="muted" style="font-size:14.5px">${esc(u.summary)}</p>
+      <p class="muted" style="font-size:15px">${esc(u.summary)}</p>
       <div class="post-body">${mdLite(u.body || "")}</div>
       ${
         (u.tags || []).length
@@ -184,134 +273,180 @@ export async function renderUpdate(root, params) {
   }
 }
 
-// ── 留言墙 ──────────────────────────────────────────────────────────────
+// ── 留言墙：云海 ────────────────────────────────────────────────────────
+const MOODS = ["感慨", "加油", "提问", "分享", "感谢"];
+const KIND_LABEL = { text: "文字", image: "照片", audio: "语音", video: "视频" };
+const WALL_VIEW_KEY = "mogan.wall.view";
+
 export async function renderWall(root, _params, ctx) {
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let view = localStorage.getItem(WALL_VIEW_KEY) || (reduce ? "grid" : "sky");
+
   root.innerHTML = `
-    <div class="page-head">
-      <div>
-        <h1>留言墙</h1>
-        <p>写下想说的话、录一段语音或视频。对团队说的话，不必正式。</p>
-      </div>
-    </div>
+    ${pageHead(
+      "Message Clouds · 留言墙",
+      "每一句话，都是一朵<span class='serif-em grad-text'>云</span>",
+      "文字、照片、语音或视频——写下想对团队说的话，它会化作一朵云飘过莫干山。点一朵云，看看它说了什么。",
+      `<div class="segmented" id="wall-view" role="group" aria-label="视图">
+         <button data-view="sky" aria-pressed="${view === "sky"}">☁️ 云海</button>
+         <button data-view="grid" aria-pressed="${view === "grid"}">▦ 列表</button>
+       </div>`,
+    )}
     <div class="wall-layout">
-      <section class="composer" id="wall-composer">
-        <div class="composer__top">
-          ${avatar(ctx.user?.display_name || "客", ctx.user?.avatar_hue ?? 210, 34)}
-          <div style="flex:1;min-width:0">
-            ${ctx.user ? "" : '<input class="input" id="wall-guest" placeholder="你的称呼（访客留言需填写）" maxlength="24" style="margin-bottom:8px" />'}
-            <textarea class="textarea" id="wall-text" placeholder="写点什么… 支持多行" maxlength="600"></textarea>
-          </div>
-        </div>
-        <div class="composer__foot">
-          <div class="mood-chips" id="wall-moods">
-            ${["感慨", "加油", "提问", "分享", "感谢"].map((m) => `<button class="mood" data-mood="${m}" aria-pressed="false">${m}</button>`).join("")}
-          </div>
-          <div style="display:flex;gap:8px;align-items:center">
-            <span class="small muted" id="wall-count">0/600</span>
-            <button class="btn btn--sm" id="wall-record-audio" title="录一段语音">🎙 语音</button>
-            <button class="btn btn--sm" id="wall-record-video" title="录一段视频">🎬 视频</button>
-            <button class="btn btn--primary btn--sm" id="wall-submit">发布</button>
-          </div>
-        </div>
-        <div id="wall-rec-state" class="small muted" style="margin-top:10px"></div>
+      <section class="sky" id="sky" ${view === "sky" ? "" : "hidden"} aria-label="留言云海">
+        <div class="sky__hint">✦ 悬停让云停下 · 点击展开</div>
+        <span class="pill sky__count" id="sky-count">—</span>
       </section>
 
-      <section class="wall-grid" id="wall-grid">${skeleton(3)}</section>
+      <section class="composer" id="wall-composer">
+        <div class="composer__top">
+          ${avatar(ctx.user?.display_name || "客", ctx.user?.avatar_hue ?? 210, 38)}
+          <div style="flex:1;min-width:0">
+            ${ctx.user ? "" : '<input class="input" id="wall-guest" placeholder="你的称呼（访客留言需填写）" maxlength="24" style="margin-bottom:8px" />'}
+            <textarea class="textarea" id="wall-text" placeholder="此刻想对团队说点什么？" maxlength="600"></textarea>
+          </div>
+        </div>
+        <div id="wall-attachment"></div>
+        <div class="composer__foot">
+          <div class="composer__tools">
+            <button class="tool-btn" id="pick-photo-btn" type="button">📷 照片</button>
+            <button class="tool-btn" id="pick-video-btn" type="button">🎞 视频</button>
+            <button class="tool-btn" id="rec-audio" type="button">🎙 录音</button>
+            <button class="tool-btn" id="rec-video" type="button">🎬 录像</button>
+            <input type="file" id="pick-photo" accept="image/jpeg,image/png,image/webp,image/gif" hidden />
+            <input type="file" id="pick-video" accept="video/mp4,video/webm,video/quicktime" hidden />
+          </div>
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+            <div class="mood-chips" id="wall-moods">
+              ${MOODS.map((m) => `<button class="mood" data-mood="${m}" aria-pressed="false">${m}</button>`).join("")}
+            </div>
+            <span class="small muted" id="wall-count">0/600</span>
+            <button class="btn btn--primary btn--sm" id="wall-submit">放飞 ↑</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="wall-grid" id="wall-grid" ${view === "grid" ? "" : "hidden"}>${skeleton(3)}</section>
     </div>`;
 
-  let mood = null;
-  const moodBox = $("#wall-moods", root);
-  moodBox.addEventListener("click", (evt) => {
-    const btn = evt.target.closest("[data-mood]");
-    if (!btn) return;
-    const isSame = btn.getAttribute("aria-pressed") === "true";
-    moodBox.querySelectorAll("[data-mood]").forEach((b) => b.setAttribute("aria-pressed", "false"));
-    if (isSame) {
-      mood = null;
-    } else {
-      btn.setAttribute("aria-pressed", "true");
-      mood = btn.dataset.mood;
-    }
-  });
-
-  const textarea = $("#wall-text", root);
-  textarea.addEventListener("input", () => {
-    $("#wall-count", root).textContent = `${textarea.value.length}/600`;
-  });
-
-  $("#wall-submit", root).addEventListener("click", async () => {
-    const text = textarea.value.trim();
-    if (!text) return toast("写点什么再发布吧", "error");
-    const guest = $("#wall-guest", root)?.value.trim();
-    try {
-      const post = await api.postWall({ text, mood, guest_name: guest || null });
-      textarea.value = "";
-      $("#wall-count", root).textContent = "0/600";
-      toast(post.status === "approved" ? "已上墙" : "已提交，等待审核后展示");
-      await loadWall(root, ctx);
-    } catch (err) {
-      toast(err.detail || "发布失败", "error");
-    }
-  });
-
-  wireRecorder(root, ctx);
-  await loadWall(root, ctx);
-}
-
-async function loadWall(root, ctx) {
+  const posts = new Map();
+  const skyEl = $("#sky", root);
+  const sky = createSky(skyEl, { onOpen: (p) => openCloud(posts.get(p.id) || p, ctx, actions) });
   const grid = $("#wall-grid", root);
-  if (!grid) return;
+  const paintCount = () => {
+    $("#sky-count", root).textContent = `☁️ ${sky.size} 朵云`;
+  };
+
+  const actions = {
+    liked(id, res) {
+      const post = posts.get(id);
+      if (post) Object.assign(post, { liked: res.liked, likes: res.likes });
+      sky.update(id, { liked: res.liked, likes: res.likes });
+      const btn = grid.querySelector(`[data-like="${id}"]`);
+      if (btn) {
+        btn.dataset.liked = String(res.liked);
+        btn.querySelector("[data-count]").textContent = res.likes;
+      }
+    },
+    removed(id) {
+      posts.delete(id);
+      sky.remove([id]);
+      grid.querySelector(`[data-card="${id}"]`)?.remove();
+      paintCount();
+    },
+  };
+
+  const paintGrid = () => {
+    const list = [...posts.values()].sort((a, b) => b.id - a.id);
+    grid.innerHTML = list.length ? list.map((p) => wallCard(p)).join("") : empty("天空还是空的，成为第一朵云吧。");
+  };
+  grid.addEventListener("click", async (evt) => {
+    const likeBtn = evt.target.closest("[data-like]");
+    if (likeBtn) {
+      evt.stopPropagation();
+      await like(Number(likeBtn.dataset.like), ctx, actions, likeBtn);
+      return;
+    }
+    const card = evt.target.closest("[data-card]");
+    if (card && !evt.target.closest("audio,video")) openCloud(posts.get(Number(card.dataset.card)), ctx, actions);
+  });
+
+  // 视图切换
+  $("#wall-view", root).addEventListener("click", (evt) => {
+    const btn = evt.target.closest("[data-view]");
+    if (!btn) return;
+    view = btn.dataset.view;
+    localStorage.setItem(WALL_VIEW_KEY, view);
+    root.querySelectorAll("[data-view]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.view === view)));
+    skyEl.hidden = view !== "sky";
+    grid.hidden = view !== "grid";
+  });
+
+  // 实时：别人放飞的云飘进来、点赞让云长大、被隐藏的云散去
+  const offs = [
+    onAppEvent("wall.post", (p) => {
+      if (posts.has(p.id)) return;
+      posts.set(p.id, p);
+      sky.add(p, { launch: true });
+      paintGrid();
+      paintCount();
+    }),
+    onAppEvent("wall.like", ({ id, likes }) => {
+      const post = posts.get(id);
+      if (!post) return;
+      post.likes = likes;
+      sky.update(id, { likes });
+      const count = grid.querySelector(`[data-like="${id}"] [data-count]`);
+      if (count) count.textContent = likes;
+    }),
+    onAppEvent("wall.remove", ({ ids }) => ids.forEach((id) => actions.removed(id))),
+  ];
+  ctx.onLeave = () => {
+    offs.forEach((off) => off());
+    sky.destroy();
+    composer.dispose();
+  };
+
+  const composer = wireComposer(root, ctx, (post) => {
+    if (post.status !== "approved") {
+      toast("已提交，审核通过后会飘上天空 ☁️");
+      return;
+    }
+    toast("☁️ 已放飞");
+    posts.set(post.id, post);
+    sky.add(post, { launch: true });
+    paintGrid();
+    paintCount();
+  });
+
   try {
     const { items } = await api.wall({ limit: 60 });
-    grid.innerHTML = items.length
-      ? items.map((p) => wallCard(p, ctx)).join("")
-      : empty("墙上还没有留言，成为第一个吧。");
-
-    grid.querySelectorAll("[data-like]").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        if (!ctx.user) return toast("登录后才能点赞", "error");
-        try {
-          const res = await api.likeWall(Number(btn.dataset.like));
-          btn.dataset.liked = String(res.liked);
-          btn.querySelector("[data-count]").textContent = res.likes;
-        } catch (err) {
-          toast(err.detail || "操作失败", "error");
-        }
-      });
-    });
-
-    if (ctx.user?.role === "admin") {
-      grid.querySelectorAll("[data-moderate]").forEach((btn) => {
-        btn.addEventListener("click", async () => {
-          try {
-            await api.moderateWall(Number(btn.dataset.moderate), btn.dataset.status);
-            toast("已更新状态");
-            await loadWall(root, ctx);
-          } catch (err) {
-            toast(err.detail || "操作失败", "error");
-          }
-        });
-      });
+    items.forEach((p) => posts.set(p.id, p));
+    sky.setPosts(items);
+    paintGrid();
+    paintCount();
+    if (!items.length) {
+      skyEl.insertAdjacentHTML("beforeend", '<div class="sky__empty"><div>天空还是空的<br><span class="small muted">写下第一句话，放飞第一朵云。</span></div></div>');
     }
   } catch (err) {
     fail(grid, err);
   }
 }
 
-function wallCard(p, ctx) {
+function wallCard(p) {
   const name = p.user_name || p.guest_name || "访客";
-  const hue = p.avatar_hue ?? 200;
   const media =
-    p.kind === "audio" && p.media_url
-      ? `<audio controls preload="none" src="${esc(p.media_url)}"></audio>`
-      : p.kind === "video" && p.media_url
-        ? `<video controls preload="metadata" playsinline src="${esc(p.media_url)}"></video>`
-        : "";
-  const pending = p.status !== "approved";
+    p.kind === "image" && p.media_url
+      ? `<img src="${esc(p.media_url)}" alt="" loading="lazy" />`
+      : p.kind === "audio" && p.media_url
+        ? `<audio controls preload="none" src="${esc(p.media_url)}"></audio>`
+        : p.kind === "video" && p.media_url
+          ? `<video controls preload="metadata" playsinline src="${esc(p.media_url)}"></video>`
+          : "";
   return `
-    <article class="wall-card" style="${pending ? "opacity:.7;border-style:dashed" : ""}">
+    <article class="wall-card" data-card="${p.id}">
       <div class="wall-card__head">
-        ${avatar(name, hue, 26)}
+        ${avatar(name, p.avatar_hue ?? 200, 26)}
         <span class="wall-card__name">${esc(name)}</span>
         ${p.mood ? `<span class="tag">${esc(p.mood)}</span>` : ""}
         <span class="wall-card__time">${esc(fromNow(p.created_at))}</span>
@@ -319,36 +454,166 @@ function wallCard(p, ctx) {
       ${p.text ? `<div class="wall-card__text">${esc(p.text)}</div>` : ""}
       ${media ? `<div class="wall-card__media">${media}</div>` : ""}
       <div class="wall-card__foot">
-        <button class="like-btn" data-like="${p.id}" data-liked="${p.liked}" ${pending ? "disabled" : ""}>
-          ♡ <span data-count>${p.likes ?? 0}</span>
-        </button>
-        ${p.kind !== "text" ? `<span class="small muted">${esc(p.kind === "audio" ? "语音" : "视频")}</span>` : ""}
-        ${pending ? '<span class="tag tag--clay">待审核</span>' : ""}
-        ${
-          ctx.user?.role === "admin"
-            ? `<span class="admin-actions" style="margin-left:auto;display:flex;gap:6px">
-                 <button class="btn btn--sm" data-moderate="${p.id}" data-status="${pending ? "approved" : "hidden"}">${pending ? "通过" : "隐藏"}</button>
-               </span>`
-            : ""
-        }
+        <button class="like-btn" data-like="${p.id}" data-liked="${p.liked}">♥ <span data-count>${p.likes ?? 0}</span></button>
+        ${p.kind !== "text" ? `<span class="small muted">${KIND_LABEL[p.kind]}</span>` : ""}
       </div>
     </article>`;
 }
 
-/** 语音/视频录制：MediaRecorder → 上传。 */
-function wireRecorder(root, ctx) {
-  const state = $("#wall-rec-state", root);
+async function like(id, ctx, actions, btn) {
+  if (!ctx.user) {
+    toast("登录后才能点赞", "error");
+    return ctx.openAuth?.();
+  }
+  try {
+    const res = await api.likeWall(id);
+    actions.liked(id, res);
+    if (btn) {
+      btn.classList.remove("is-pop");
+      void btn.offsetWidth;
+      btn.classList.add("is-pop");
+    }
+  } catch (err) {
+    toast(err.detail || "操作失败", "error");
+  }
+}
+
+/** 点开一朵云：完整内容 + 点赞 + （版主）审核 */
+function openCloud(p, ctx, actions) {
+  if (!p) return;
+  const name = p.user_name || p.guest_name || "访客";
+  const media =
+    p.kind === "image" && p.media_url
+      ? `<img src="${esc(p.media_url)}" alt="${esc(p.text || "照片")}" />`
+      : p.kind === "video" && p.media_url
+        ? `<video controls autoplay playsinline src="${esc(p.media_url)}"></video>`
+        : p.kind === "audio" && p.media_url
+          ? `<audio controls autoplay src="${esc(p.media_url)}"></audio>`
+          : "";
+  const moderator = can(ctx.user, "content.moderate");
+  openModal(
+    `<div style="display:flex;gap:12px;align-items:center;margin-bottom:16px">
+       ${avatar(name, p.avatar_hue ?? 200, 40)}
+       <div><div style="font-weight:650">${esc(name)}${p.guest_name ? ' <span class="tag">访客</span>' : ""}</div>
+       <div class="small muted">${esc(fromNow(p.created_at))}${p.mood ? ` · ${esc(p.mood)}` : ""}${p.kind !== "text" ? ` · ${KIND_LABEL[p.kind]}` : ""}</div></div>
+     </div>
+     ${media ? `<div class="cloud-detail__media">${media}</div>` : ""}
+     ${p.text ? `<div class="cloud-detail__text">${esc(p.text)}</div>` : ""}
+     <div class="cloud-detail__foot">
+       <button class="like-btn" id="cd-like" data-liked="${p.liked}">♥ <span data-count>${p.likes ?? 0}</span></button>
+       ${
+         moderator
+           ? `<span style="margin-left:auto;display:flex;gap:6px">
+                <button class="btn btn--sm" id="cd-hide">隐藏</button>
+                <button class="btn btn--sm btn--danger" id="cd-del">删除</button></span>`
+           : ""
+       }
+     </div>`,
+    {
+      wide: p.kind === "image" || p.kind === "video",
+      onMount(view) {
+        const likeBtn = $("#cd-like", view);
+        likeBtn.addEventListener("click", async () => {
+          await like(p.id, ctx, {
+            liked: (id, res) => {
+              actions.liked(id, res);
+              likeBtn.dataset.liked = String(res.liked);
+              likeBtn.querySelector("[data-count]").textContent = res.likes;
+            },
+          }, likeBtn);
+        });
+        const moderate = async (action) => {
+          try {
+            if (action === "delete") {
+              if (!confirm("删除这条留言？媒体文件会一并删除。")) return;
+              await api.deleteWall(p.id);
+            } else {
+              await api.moderateWall(p.id, "hidden");
+            }
+            actions.removed(p.id);
+            closeModal();
+            toast(action === "delete" ? "已删除" : "已隐藏");
+          } catch (err) {
+            toast(err.detail || "操作失败", "error");
+          }
+        };
+        $("#cd-hide", view)?.addEventListener("click", () => moderate("hide"));
+        $("#cd-del", view)?.addEventListener("click", () => moderate("delete"));
+      },
+    },
+  );
+}
+
+/**
+ * 放飞台：文字 + 一个附件（照片 / 视频文件 / 录音 / 录像）。
+ * 附件先预览、可撤销，点「放飞」才上传——比"录完立刻上传"更不容易手滑。
+ */
+function wireComposer(root, ctx, onPosted) {
+  const textarea = $("#wall-text", root);
+  const box = $("#wall-attachment", root);
+  let mood = null;
+  let attachment = null; // { file, kind, url, seconds }
   let recorder = null;
-  let chunks = [];
   let stream = null;
 
-  const stopAll = () => {
-    if (recorder && recorder.state !== "inactive") recorder.stop();
+  const moodBox = $("#wall-moods", root);
+  moodBox.addEventListener("click", (evt) => {
+    const btn = evt.target.closest("[data-mood]");
+    if (!btn) return;
+    const isSame = btn.getAttribute("aria-pressed") === "true";
+    moodBox.querySelectorAll("[data-mood]").forEach((b) => b.setAttribute("aria-pressed", "false"));
+    mood = isSame ? null : btn.dataset.mood;
+    if (!isSame) btn.setAttribute("aria-pressed", "true");
+  });
+  textarea.addEventListener("input", () => {
+    $("#wall-count", root).textContent = `${textarea.value.length}/600`;
+  });
+
+  const clearAttachment = () => {
+    if (attachment?.url) URL.revokeObjectURL(attachment.url);
+    attachment = null;
+    box.innerHTML = "";
+  };
+  const stopStream = () => {
     stream?.getTracks().forEach((t) => t.stop());
     stream = null;
   };
 
-  async function start(kind) {
+  const showAttachment = (file, kind, seconds = 0) => {
+    clearAttachment();
+    const url = URL.createObjectURL(file);
+    attachment = { file, kind, url, seconds };
+    const preview =
+      kind === "image"
+        ? `<img class="attachment__thumb" src="${url}" alt="" />`
+        : kind === "video"
+          ? `<video class="attachment__thumb" src="${url}" muted playsinline></video>`
+          : `<audio controls src="${url}"></audio>`;
+    box.innerHTML = `
+      <div class="attachment">
+        ${preview}
+        <div style="flex:1;min-width:0">
+          <div class="small" style="font-weight:600">${{ image: "📷 照片", video: "🎬 视频", audio: "🎙 语音" }[kind]}</div>
+          <div class="small muted">${(file.size / 1048576).toFixed(1)} MB${seconds ? ` · ${Math.round(seconds)} 秒` : ""} · 媒体留言需审核后上墙</div>
+        </div>
+        <button class="btn btn--ghost btn--sm" id="att-clear" aria-label="移除附件">✕</button>
+      </div>`;
+    $("#att-clear", box).onclick = clearAttachment;
+  };
+
+  const pick = (inputId, kind) => {
+    const input = $(`#${inputId}`, root);
+    input.onchange = () => {
+      const file = input.files?.[0];
+      input.value = "";
+      if (file) showAttachment(file, kind);
+    };
+    input.click();
+  };
+  $("#pick-photo-btn", root).onclick = () => pick("pick-photo", "image");
+  $("#pick-video-btn", root).onclick = () => pick("pick-video", "video");
+
+  async function record(kind) {
     if (!navigator.mediaDevices?.getUserMedia) return toast("浏览器不支持录音/录像", "error");
     if (!window.MediaRecorder) return toast("浏览器不支持 MediaRecorder", "error");
     try {
@@ -362,68 +627,101 @@ function wireRecorder(root, ctx) {
       ? (MediaRecorder.isTypeSupported("audio/webm") ? "audio/webm" : "")
       : (MediaRecorder.isTypeSupported("video/webm") ? "video/webm" : "");
     if (!mime) {
-      stopAll();
+      stopStream();
       return toast("当前浏览器不支持 webm 录制", "error");
     }
-
-    chunks = [];
+    const chunks = [];
+    const started = performance.now();
     recorder = new MediaRecorder(stream, { mimeType: mime });
     recorder.ondataavailable = (evt) => { if (evt.data.size) chunks.push(evt.data); };
-    recorder.onstop = async () => {
+    recorder.onstop = () => {
+      stopStream();
       const blob = new Blob(chunks, { type: mime });
-      stopAll();
-      state.innerHTML = "";
-      if (!blob.size) return;
-      await upload(blob, kind, mime);
+      if (blob.size) showAttachment(new File([blob], `greeting.webm`, { type: mime }), kind, (performance.now() - started) / 1000);
+      else box.innerHTML = "";
     };
     recorder.start();
-    state.innerHTML = `<span class="recording-dot" style="display:inline-block;margin-right:7px"></span>正在${kind === "audio" ? "录音" : "录像"}…
-      <button class="btn btn--sm" id="rec-stop" style="margin-left:10px">停止并上传</button>
-      <button class="btn btn--sm btn--ghost" id="rec-cancel" style="margin-left:4px">取消</button>`;
-    $("#rec-stop", root).onclick = () => recorder.stop();
-    $("#rec-cancel", root).onclick = () => {
+    box.innerHTML = `
+      <div class="attachment">
+        <span class="recording-dot"></span>
+        <div style="flex:1" class="small">正在${kind === "audio" ? "录音" : "录像"}… <span id="rec-time" class="mono">0s</span></div>
+        <button class="btn btn--sm" id="rec-stop">完成</button>
+        <button class="btn btn--sm btn--ghost" id="rec-cancel">取消</button>
+      </div>`;
+    const timer = setInterval(() => {
+      const node = $("#rec-time", box);
+      if (node) node.textContent = `${Math.round((performance.now() - started) / 1000)}s`;
+      else clearInterval(timer);
+    }, 500);
+    $("#rec-stop", box).onclick = () => { clearInterval(timer); recorder.stop(); };
+    $("#rec-cancel", box).onclick = () => {
+      clearInterval(timer);
       recorder.onstop = null;
-      stopAll();
-      state.innerHTML = "";
+      recorder.stop();
+      stopStream();
+      box.innerHTML = "";
     };
   }
+  $("#rec-audio", root).onclick = () => record("audio");
+  $("#rec-video", root).onclick = () => record("video");
 
-  async function upload(blob, kind, mime) {
-    const form = new FormData();
-    const ext = "webm";
-    form.append("file", new File([blob], `greeting.${ext}`, { type: mime }));
-    form.append("text", $("#wall-text", root)?.value.trim() || "");
-    form.append("mood", "");
+  const submit = $("#wall-submit", root);
+  submit.addEventListener("click", async () => {
+    const text = textarea.value.trim();
     const guest = $("#wall-guest", root)?.value.trim();
-    if (guest) form.append("guest_name", guest);
-    state.textContent = "上传中…";
+    if (!text && !attachment) return toast("写点什么，或附上一张照片 / 一段视频", "error");
+    submit.disabled = true;
     try {
-      const post = await api.postWallMedia(form);
-      state.textContent = "";
-      toast(post.status === "approved" ? "已上墙" : "已提交，等待审核后展示");
-      await loadWall(root, ctx);
+      let post;
+      if (attachment) {
+        const form = new FormData();
+        form.append("file", attachment.file);
+        form.append("text", text);
+        form.append("mood", mood || "");
+        if (attachment.seconds) form.append("seconds", String(attachment.seconds.toFixed(1)));
+        if (guest) form.append("guest_name", guest);
+        submit.textContent = "上传中…";
+        post = await api.postWallMedia(form);
+      } else {
+        post = await api.postWall({ text, mood, guest_name: guest || null });
+      }
+      textarea.value = "";
+      $("#wall-count", root).textContent = "0/600";
+      clearAttachment();
+      onPosted(post);
     } catch (err) {
-      state.textContent = "";
-      toast(err.detail || "上传失败", "error");
+      toast(err.detail || "发布失败", "error");
+    } finally {
+      submit.disabled = false;
+      submit.textContent = "放飞 ↑";
     }
-  }
+  });
 
-  $("#wall-record-audio", root).onclick = () => start("audio");
-  $("#wall-record-video", root).onclick = () => start("video");
+  return {
+    dispose() {
+      if (recorder && recorder.state !== "inactive") {
+        recorder.onstop = null;
+        recorder.stop();
+      }
+      stopStream();
+      clearAttachment();
+    },
+  };
 }
 
 // ── 论坛 ────────────────────────────────────────────────────────────────
 export async function renderForum(root, _params, ctx) {
   root.innerHTML = `
-    <div class="page-head">
-      <div>
-        <h1>技术论坛</h1>
-        <p>架构讨论、踩坑记录、接口约定。提问请给出复现路径，回答请给出来源。</p>
-      </div>
-      <button class="btn btn--primary" id="new-thread">发布主题</button>
-    </div>
+    ${pageHead(
+      "Engineering Forum · 技术论坛",
+      "技术论坛",
+      "架构讨论、踩坑记录、接口约定。提问请给出复现路径，回答请给出来源。",
+      '<button class="btn btn--primary" id="new-thread">＋ 发布主题</button>',
+    )}
     <div class="cat-grid" id="cats">${skeleton(2)}</div>
-    <div class="section-title"><h2>最近讨论</h2></div>
+    <div class="section-title"><h2>最近讨论</h2><span>Latest threads</span>
+      <input class="input input--sm" id="forum-q" placeholder="搜索标题或正文…" style="margin-left:auto;max-width:240px" />
+    </div>
     <div class="list" id="recent">${skeleton(3)}</div>`;
 
   $("#new-thread", root).addEventListener("click", () => openThreadComposer(ctx));
@@ -441,15 +739,20 @@ export async function renderForum(root, _params, ctx) {
         </a>`,
           )
           .join("")
-      : empty("还没有分类，请管理员初始化。");
+      : empty("还没有分类，请管理员在管理台创建。");
   } catch (err) {
     fail($("#cats", root), err);
   }
 
-  await loadThreads(root, $("#recent", root), {});
+  let timer = null;
+  $("#forum-q", root).addEventListener("input", (evt) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => loadThreads($("#recent", root), { q: evt.target.value.trim() }), 260);
+  });
+  await loadThreads($("#recent", root), {});
 }
 
-async function loadThreads(root, target, params) {
+async function loadThreads(target, params) {
   try {
     const { items } = await api.threads({ ...params, limit: 30 });
     target.innerHTML = items.length
@@ -457,23 +760,26 @@ async function loadThreads(root, target, params) {
           .map(
             (t) => `
         <a class="row row--link" href="#/forum/t/${t.id}">
+          ${avatar(t.author_name || "匿名", t.avatar_hue ?? 200, 34)}
           <div style="flex:1;min-width:0">
             <div class="row__meta">
               ${t.pinned ? '<span class="tag tag--bamboo">置顶</span>' : ""}
+              ${t.locked ? '<span class="tag">已锁定</span>' : ""}
               <span>${esc(t.category_name)}</span>
+              <span>${esc(t.author_name || "匿名")}</span>
               <span>${esc(fromNow(t.last_reply_at || t.created_at))}</span>
             </div>
             <div class="row__title">${esc(t.title)}</div>
             <div class="row__desc">${esc(excerpt(t.body))}</div>
           </div>
-          <div style="text-align:right;flex-shrink:0">
-            <div class="mono" style="font-size:15px">${t.reply_count}</div>
+          <div style="text-align:right;flex-shrink:0;align-self:center">
+            <div style="font-size:18px;font-weight:700;font-variant-numeric:tabular-nums">${t.reply_count}</div>
             <div class="small muted">回复</div>
           </div>
         </a>`,
           )
           .join("")
-      : empty("这个话题下还没有讨论。");
+      : empty(params.q ? "没有找到相关讨论。" : "这个话题下还没有讨论。");
   } catch (err) {
     fail(target, err);
   }
@@ -483,12 +789,11 @@ export async function renderCategory(root, params, ctx) {
   root.innerHTML = `
     <div class="crumbs"><a href="#/forum">论坛</a> <span>/</span> <span id="cat-name">分类</span></div>
     <div class="page-head">
-      <div><h1 id="cat-title">加载中…</h1><p id="cat-desc"></p></div>
-      <button class="btn btn--primary" id="new-thread">发布主题</button>
+      <div><div class="eyebrow">Category</div><h1 id="cat-title">加载中…</h1><p id="cat-desc"></p></div>
+      <button class="btn btn--primary" id="new-thread">＋ 发布主题</button>
     </div>
     <div class="list" id="threads">${skeleton(3)}</div>`;
 
-  const reload = () => loadThreads(root, $("#threads", root), { category: params.slug });
   $("#new-thread", root).addEventListener("click", () => openThreadComposer(ctx, params.slug));
 
   try {
@@ -501,13 +806,14 @@ export async function renderCategory(root, params, ctx) {
       document.title = `${cat.name} · 论坛`;
     }
   } catch { /* 分类信息拿到不拿得到，都不影响列表 */ }
-  await reload();
+  await loadThreads($("#threads", root), { category: params.slug });
 }
 
 export async function renderThread(root, params, ctx) {
   root.innerHTML = `<div class="crumbs"><a href="#/forum">论坛</a> <span>/</span> <span>主题</span></div>
     <div id="thread-body">${skeleton(3)}</div>`;
 
+  const moderator = can(ctx.user, "content.moderate");
   try {
     const { thread, replies } = await api.thread(params.id);
     document.title = `${thread.title} · 论坛`;
@@ -515,55 +821,66 @@ export async function renderThread(root, params, ctx) {
       <article class="post-detail">
         <div class="row__meta">
           ${thread.pinned ? '<span class="tag tag--bamboo">置顶</span>' : ""}
+          ${thread.locked ? '<span class="tag">已锁定</span>' : ""}
           <span>${esc(thread.category_name)}</span>
           <span>${thread.views} 次浏览</span>
           <span>${esc(fromNow(thread.created_at))}</span>
+          ${
+            moderator
+              ? `<span style="margin-left:auto;display:flex;gap:6px">
+                   <button class="btn btn--xs" data-mod="pin">${thread.pinned ? "取消置顶" : "置顶"}</button>
+                   <button class="btn btn--xs" data-mod="lock">${thread.locked ? "解锁" : "锁定"}</button>
+                   <button class="btn btn--xs btn--danger" data-mod="delete">删除主题</button>
+                 </span>`
+              : ""
+          }
         </div>
         <h1>${esc(thread.title)}</h1>
         <div style="display:flex;align-items:center;gap:8px">
-          ${avatar(thread.author_name || "匿名", thread.avatar_hue ?? 200, 24)}
+          ${avatar(thread.author_name || "匿名", thread.avatar_hue ?? 200, 26)}
           <span class="small">${esc(thread.author_name || "匿名")}</span>
         </div>
         <div class="post-body">${mdLite(thread.body)}</div>
       </article>
-      <div class="section-title"><h2>${replies.length} 条回复</h2></div>
-      <div id="replies">
-        ${
-          replies.length
-            ? replies
-                .map(
-                  (r) => `
-          <div class="reply">
-            ${avatar(r.author_name || "匿名", r.avatar_hue ?? 200, 32)}
-            <div class="reply__body">
-              <div class="reply__head"><span class="reply__name">${esc(r.author_name || "匿名")}</span><span>${esc(fromNow(r.created_at))}</span></div>
-              <div class="reply__text">${mdLite(r.body)}</div>
-            </div>
-          </div>`,
-                )
-                .join("")
-            : '<div class="muted small" style="padding:14px 0">还没有回复。</div>'
-        }
-      </div>
-      <div style="margin-top:26px">
-        ${
-          thread.locked
-            ? '<div class="empty">该主题已锁定，不能回复。</div>'
-            : ctx.user
-              ? `<div class="field"><label for="reply-body">回复</label>
-                   <textarea class="textarea" id="reply-body" placeholder="写下你的看法…支持 **粗体**、\`代码\`、\`\`\`代码块\`\`\`"></textarea>
-                 </div>
-                 <div style="display:flex;justify-content:flex-end;margin-top:10px">
-                   <button class="btn btn--primary" id="reply-submit">发布回复</button>
-                 </div>`
-              : '<div class="empty"><a href="#/forum" id="need-login" style="color:var(--bamboo)">登录</a> 后参与讨论。</div>'
-        }
+      <div class="thread-replies">
+        <div class="section-title"><h2>${replies.length} 条回复</h2><span>Replies</span></div>
+        <div id="replies" class="card">
+          ${
+            replies.length
+              ? replies
+                  .map(
+                    (r) => `
+            <div class="reply" data-reply="${r.id}">
+              ${avatar(r.author_name || "匿名", r.avatar_hue ?? 200, 32)}
+              <div class="reply__body">
+                <div class="reply__head"><span class="reply__name">${esc(r.author_name || "匿名")}</span><span>${esc(fromNow(r.created_at))}</span>
+                  ${moderator ? `<span class="reply__tools"><button class="btn btn--xs btn--danger" data-del-reply="${r.id}">删除</button></span>` : ""}
+                </div>
+                <div class="reply__text">${mdLite(r.body)}</div>
+              </div>
+            </div>`,
+                  )
+                  .join("")
+              : '<div class="muted small" style="padding:6px 0">还没有回复，来说第一句。</div>'
+          }
+        </div>
+        <div style="margin-top:20px">
+          ${
+            thread.locked
+              ? '<div class="empty">该主题已锁定，不能回复。</div>'
+              : ctx.user
+                ? `<div class="card"><div class="field"><label for="reply-body">回复</label>
+                     <textarea class="textarea" id="reply-body" placeholder="写下你的看法…支持 **粗体**、\`代码\`、\`\`\`代码块\`\`\`"></textarea>
+                   </div>
+                   <div style="display:flex;justify-content:flex-end;margin-top:12px">
+                     <button class="btn btn--primary" id="reply-submit">发布回复</button>
+                   </div></div>`
+                : '<div class="empty"><a href="#/forum" id="need-login">登录</a> 后参与讨论。</div>'
+          }
+        </div>
       </div>`;
 
-    $("#need-login", root)?.addEventListener("click", (evt) => {
-      evt.preventDefault();
-      ctx.openAuth?.();
-    });
+    loginLink(ctx, root);
 
     $("#reply-submit", root)?.addEventListener("click", async () => {
       const body = $("#reply-body", root).value.trim();
@@ -576,6 +893,37 @@ export async function renderThread(root, params, ctx) {
         toast(err.detail || "发布失败", "error");
       }
     });
+
+    root.querySelectorAll("[data-mod]").forEach((btn) =>
+      btn.addEventListener("click", async () => {
+        const action = btn.dataset.mod;
+        try {
+          if (action === "delete") {
+            if (!confirm("删除主题会连同全部回复一起删除，确定？")) return;
+            await api.deleteThread(thread.id);
+            toast("主题已删除");
+            location.hash = "#/forum";
+            return;
+          }
+          await (action === "pin" ? api.pinThread(thread.id) : api.lockThread(thread.id));
+          await renderThread(root, params, ctx);
+        } catch (err) {
+          toast(err.detail || "操作失败", "error");
+        }
+      }),
+    );
+    root.querySelectorAll("[data-del-reply]").forEach((btn) =>
+      btn.addEventListener("click", async () => {
+        if (!confirm("删除这条回复？")) return;
+        try {
+          await api.deleteReply(Number(btn.dataset.delReply));
+          toast("回复已删除");
+          await renderThread(root, params, ctx);
+        } catch (err) {
+          toast(err.detail || "操作失败", "error");
+        }
+      }),
+    );
   } catch (err) {
     fail($("#thread-body", root), err);
   }
@@ -606,7 +954,6 @@ async function openThreadComposer(ctx, presetCategory) {
        <div class="field"><label for="t-body">正文</label>
          <textarea class="textarea" id="t-body" style="min-height:160px" placeholder="支持 **粗体**、\`行内代码\`、\`\`\`代码块\`\`\`"></textarea>
        </div>
-       <div id="t-error"></div>
      </div>
      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:18px">
        <button class="btn" data-close>取消</button>
@@ -615,7 +962,7 @@ async function openThreadComposer(ctx, presetCategory) {
     {
       wide: true,
       onMount(view) {
-        view.querySelector("[data-close]").onclick = () => view.querySelector(".modal__close").click();
+        view.querySelector("[data-close]").onclick = () => closeModal();
         view.querySelector("#t-submit").addEventListener("click", async () => {
           const title = val(view, "#t-title");
           const body = val(view, "#t-body");
@@ -627,7 +974,7 @@ async function openThreadComposer(ctx, presetCategory) {
               title,
               body,
             });
-            view.querySelector(".modal__close").click();
+            closeModal();
             toast("主题已发布");
             location.hash = `#/forum/t/${created.id}`;
           } catch (err) {
@@ -639,108 +986,213 @@ async function openThreadComposer(ctx, presetCategory) {
   );
 }
 
-// ── 聊天室 ──────────────────────────────────────────────────────────────
+// ── 聊天室：地图 + 对话 ─────────────────────────────────────────────────
+const CHAT_MODE_KEY = "mogan.chat.mode";
+const CHAT_PROJ_KEY = "mogan.chat.projection";
+
 export async function renderChat(root, _params, ctx) {
   if (!ctx.user) {
     root.innerHTML = `
-      <div class="page-head"><div><h1>聊天室</h1><p>需要登录后进入；也支持从终端 ssh 接入。</p></div></div>
-      <div class="empty"><a href="#" id="need-login" style="color:var(--bamboo)">登录</a> 后进入聊天室</div>`;
-    $("#need-login", root).addEventListener("click", (evt) => {
-      evt.preventDefault();
-      ctx.openAuth?.();
-    });
+      ${pageHead("Live · #lobby", "聊天室", "需要登录后进入；也支持从终端 ssh 接入。")}
+      <div class="empty"><a href="#" id="need-login">登录</a> 后进入聊天室</div>`;
+    loginLink(ctx, root);
     return;
   }
 
+  let geoInfo = { enabled: false, people: [], home: null };
+  try {
+    geoInfo = await api.chatGeo();
+  } catch { /* 地图失败不影响聊天 */ }
+  let mode = geoInfo.enabled ? localStorage.getItem(CHAT_MODE_KEY) || "map" : "list";
+  let projection = localStorage.getItem(CHAT_PROJ_KEY) || "flat";
+  const moderator = can(ctx.user, "content.moderate");
+
   root.innerHTML = `
-    <div class="page-head">
-      <div>
-        <h1>聊天室 <span class="mono muted" style="font-size:14px">#lobby</span></h1>
-        <p>网页与终端共用同一个房间，消息实时互通。</p>
-      </div>
-      <span class="pill" id="chat-status"><span class="pill__dot"></span>连接中…</span>
-    </div>
+    ${pageHead(
+      "Live · #lobby",
+      "聊天室",
+      "网页与终端共用同一个房间。地图上的每一个气泡，都来自一位同事此刻所在的城市。",
+      `${
+        geoInfo.enabled
+          ? `<div class="segmented" id="chat-mode" role="group" aria-label="视图">
+               <button data-mode="map" aria-pressed="${mode === "map"}">🌏 地图</button>
+               <button data-mode="list" aria-pressed="${mode === "list"}">💬 对话</button>
+             </div>`
+          : ""
+      }
+       <span class="pill" id="chat-status"><span class="pill__dot"></span>连接中…</span>`,
+    )}
     <div class="chat-layout">
-      <section class="chat-main">
+      <section class="chat-main" id="chat-main" data-mode="${mode}">
+        <div class="earth-stage" id="earth-stage">
+          <div class="earth-legend" id="earth-legend">城市级位置 · 来自登录地址</div>
+          <div class="earth-tools">
+            <div class="segmented" id="chat-proj" role="group" aria-label="投影">
+              <button data-proj="flat" aria-pressed="${projection === "flat"}">平面</button>
+              <button data-proj="globe" aria-pressed="${projection === "globe"}">地球</button>
+            </div>
+          </div>
+          <div class="earth-empty" id="earth-empty" hidden>还没有人出现在地图上。<br>成员登录后会按所在城市出现在这里。</div>
+        </div>
         <div class="chat-log" id="chat-log">${skeleton(3)}</div>
         <form class="chat-input" id="chat-form">
+          ${avatar(ctx.user.display_name, ctx.user.avatar_hue, 34)}
           <textarea class="textarea" id="chat-text" rows="1" placeholder="说点什么…（Enter 发送，Shift+Enter 换行）"
-                    style="min-height:42px;max-height:120px;padding:9px 12px"></textarea>
+                    style="min-height:40px;max-height:120px;padding:8px 6px"></textarea>
           <button class="btn btn--primary" type="submit">发送</button>
         </form>
       </section>
       <aside class="chat-side">
         <div class="card">
-          <div class="panel-title"><h3>从终端接入</h3></div>
+          <div class="panel-title"><h3>在地图上</h3><span class="small muted" id="people-count">—</span></div>
+          <div class="people-list" id="people-list"><div class="small muted">—</div></div>
+        </div>
+        <div class="card">
+          <div class="panel-title"><h3>从终端接入</h3><span class="tag tag--bamboo">SSH</span></div>
           <p class="small muted" style="margin-bottom:10px">使用门户账号口令登录，进入后输入 <code class="mono">/help</code>。</p>
           <div class="code-block" id="ssh-cmd">读取中…</div>
           <div class="small muted" style="margin-top:10px">主机指纹（首次连接请核对）</div>
           <div class="code-block" id="ssh-fp" style="font-size:10.5px">—</div>
         </div>
-        <div class="card">
-          <div class="panel-title"><h3>在线</h3></div>
-          <div class="small muted" id="chat-online">—</div>
-        </div>
       </aside>
     </div>`;
 
+  const main = $("#chat-main", root);
   const log = $("#chat-log", root);
   const statusPill = $("#chat-status", root);
+  const stage = $("#earth-stage", root);
+  const peopleBox = $("#people-list", root);
+  const roster = new Map(geoInfo.people.map((p) => [p.id, p]));
+
+  // ── 地图 ──
+  let earth = null;
+  if (geoInfo.enabled) {
+    earth = createEarth(stage, { projection, onPersonClick: (p) => highlight(p.id) });
+    earth.setHome(geoInfo.home);
+    earth.setPeople(geoInfo.people);
+  } else {
+    stage.remove();
+  }
+
+  const paintPeople = () => {
+    const list = [...roster.values()].sort((a, b) => ((a.last?.created_at || "") < (b.last?.created_at || "") ? 1 : -1));
+    $("#people-count", root).textContent = list.length ? `${list.length} 人` : "";
+    $("#earth-empty", root)?.toggleAttribute("hidden", list.length > 0);
+    peopleBox.innerHTML = list.length
+      ? list
+          .map(
+            (p) => `
+        <button class="person" data-person="${p.id}">
+          ${avatar(p.display_name, p.avatar_hue ?? 200, 30)}
+          <span style="min-width:0">
+            <span class="person__name">${esc(p.display_name)}${p.id === ctx.user.id ? ' <span class="tag tag--sky">我</span>' : ""}</span><br>
+            <span class="person__where">📍 ${esc(p.geo?.city || "未知城市")}${p.geo?.country ? ` · ${esc(p.geo.country)}` : ""}</span>
+          </span>
+        </button>`,
+          )
+          .join("")
+      : `<div class="small muted">${geoInfo.enabled ? "成员登录后会按所在城市出现在这里。" : "地图功能已由管理员关闭。"}</div>`;
+  };
+  const highlight = (id) => {
+    if (mode !== "map") setMode("map");
+    earth?.focus(id);
+  };
+  peopleBox.addEventListener("click", (evt) => {
+    const btn = evt.target.closest("[data-person]");
+    if (btn) highlight(Number(btn.dataset.person));
+  });
+  paintPeople();
+
+  const setMode = (next) => {
+    mode = next;
+    main.dataset.mode = next;
+    localStorage.setItem(CHAT_MODE_KEY, next);
+    root.querySelectorAll("[data-mode]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.mode === next)));
+    if (next === "list") log.scrollTop = log.scrollHeight;
+  };
+  $("#chat-mode", root)?.addEventListener("click", (evt) => {
+    const btn = evt.target.closest("[data-mode]");
+    if (btn) setMode(btn.dataset.mode);
+  });
+  $("#chat-proj", root)?.addEventListener("click", (evt) => {
+    const btn = evt.target.closest("[data-proj]");
+    if (!btn || !earth) return;
+    projection = btn.dataset.proj;
+    localStorage.setItem(CHAT_PROJ_KEY, projection);
+    root.querySelectorAll("[data-proj]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.proj === projection)));
+    earth.setProjection(projection);
+  });
+
+  // ── 对话列表 ──
   const paint = (msg) => {
     const mine = msg.author_id === ctx.user.id;
     return `
-      <div class="msg">
-        ${avatar(msg.display_name, mine ? ctx.user.avatar_hue : 190, 34)}
+      <div class="msg ${mine ? "msg--mine" : ""}" data-mid="${msg.id}">
+        ${avatar(msg.display_name, msg.avatar_hue ?? (mine ? ctx.user.avatar_hue : 190), 34)}
         <div>
           <div class="msg__head">
             <span class="msg__name">${esc(msg.display_name)}</span>
             <span class="msg__time">${esc(clock(msg.created_at))}</span>
+            ${msg.geo?.city ? `<span class="msg__where">📍 ${esc(msg.geo.city)}</span>` : ""}
             ${msg.source === "ssh" ? '<span class="msg__src">ssh</span>' : ""}
           </div>
           <div class="msg__body">${esc(msg.body)}</div>
         </div>
+        ${moderator ? `<button class="btn btn--xs btn--danger msg__del" data-del-msg="${msg.id}" title="删除消息">删除</button>` : ""}
       </div>`;
   };
   const append = (msg) => {
+    log.querySelector(".chat-empty")?.remove();
     const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
     log.insertAdjacentHTML("beforeend", paint(msg));
     if (atBottom) log.scrollTop = log.scrollHeight;
   };
+  log.addEventListener("click", async (evt) => {
+    const btn = evt.target.closest("[data-del-msg]");
+    if (!btn || !confirm("删除这条消息？所有人都会看不到它。")) return;
+    try {
+      await api.deleteChat(Number(btn.dataset.delMsg));
+    } catch (err) {
+      toast(err.detail || "删除失败", "error");
+    }
+  });
 
   try {
-    const { items, online } = await api.chatHistory("lobby");
-    log.innerHTML = items.length ? items.map(paint).join("") : '<div class="muted small">还没有消息，说第一句吧。</div>';
+    const { items } = await api.chatHistory("lobby");
+    log.innerHTML = items.length ? items.map(paint).join("") : '<div class="muted small chat-empty">还没有消息，说第一句吧。</div>';
     log.scrollTop = log.scrollHeight;
-    $("#chat-online", root).textContent = `近 5 分钟 ${online} 人发过言`;
   } catch (err) {
     fail(log, err);
   }
 
-  try {
-    const info = await api.chatSshInfo();
-    const cmd = $("#ssh-cmd", root);
-    if (info.enabled) {
-      cmd.textContent = info.command;
-      cmd.insertAdjacentHTML("afterend", '<button class="copy-btn" id="copy-cmd">复制命令</button>');
-      $("#copy-cmd", root).onclick = async () => {
-        try {
-          await navigator.clipboard.writeText(info.command);
-          toast("命令已复制");
-        } catch {
-          toast("复制失败，请手动选择", "error");
-        }
-      };
-      $("#ssh-fp", root).textContent = info.fingerprint || "（未启用）";
-    } else {
-      cmd.textContent = "SSH 接入未启用";
-      $("#ssh-fp", root).textContent = "—";
-    }
-  } catch { /* 忽略 */ }
+  api
+    .chatSshInfo()
+    .then((info) => {
+      const cmd = $("#ssh-cmd", root);
+      if (!cmd) return;
+      if (info.enabled) {
+        cmd.textContent = info.command;
+        cmd.insertAdjacentHTML("afterend", '<button class="copy-btn" id="copy-cmd">复制命令</button>');
+        $("#copy-cmd", root).onclick = async () => {
+          try {
+            await navigator.clipboard.writeText(info.command);
+            toast("命令已复制");
+          } catch {
+            toast("复制失败，请手动选择", "error");
+          }
+        };
+        $("#ssh-fp", root).textContent = info.fingerprint || "（未启用）";
+      } else {
+        cmd.textContent = "SSH 接入未启用";
+      }
+    })
+    .catch(() => {});
 
-  // WebSocket
+  // ── WebSocket ──
   const proto = location.protocol === "https:" ? "wss" : "ws";
   let socket = null;
   let retry = 0;
+  let closedByUs = false;
   const connect = () => {
     socket = new WebSocket(`${proto}://${location.host}/ws/chat`);
     socket.addEventListener("open", () => {
@@ -749,9 +1201,31 @@ export async function renderChat(root, _params, ctx) {
     });
     socket.addEventListener("message", (evt) => {
       const data = JSON.parse(evt.data);
-      if (data.type === "message") append(data.message);
+      if (data.type === "message") {
+        const msg = data.message;
+        append(msg);
+        if (msg.author_id && msg.geo) {
+          const known = roster.get(msg.author_id) || { id: msg.author_id, display_name: msg.display_name, avatar_hue: msg.avatar_hue };
+          known.geo = msg.geo;
+          known.last = { body: msg.body, created_at: msg.created_at, source: msg.source };
+          roster.set(msg.author_id, known);
+          paintPeople();
+        }
+        earth?.say(msg);
+      } else if (data.type === "presence") {
+        const p = data.message;
+        roster.set(p.id, { ...(roster.get(p.id) || {}), ...p });
+        earth?.upsertPerson(roster.get(p.id));
+        paintPeople();
+      } else if (data.type === "delete") {
+        log.querySelector(`[data-mid="${data.message.id}"]`)?.remove();
+        earth?.removeMessage(data.message.id);
+      } else if (data.type === "error") {
+        toast(data.message, "error");
+      }
     });
     socket.addEventListener("close", (evt) => {
+      if (closedByUs) return;
       if (evt.code === 4401) {
         statusPill.textContent = "未登录";
         return;
@@ -763,13 +1237,18 @@ export async function renderChat(root, _params, ctx) {
     socket.addEventListener("error", () => socket.close());
   };
   connect();
-  ctx.onLeave = () => socket?.close();
+  ctx.onLeave = () => {
+    closedByUs = true;
+    socket?.close();
+    earth?.destroy();
+  };
 
   const form = $("#chat-form", root);
   const input = $("#chat-text", root);
   const send = () => {
     const body = input.value.trim();
     if (!body) return;
+    if (ctx.user.status === "muted") return toast("你已被管理员禁言，暂时不能发言", "error");
     if (socket?.readyState !== WebSocket.OPEN) return toast("连接已断开，正在重连", "error");
     socket.send(JSON.stringify({ body }));
     input.value = "";
@@ -780,7 +1259,7 @@ export async function renderChat(root, _params, ctx) {
     send();
   });
   input.addEventListener("keydown", (evt) => {
-    if (evt.key === "Enter" && !evt.shiftKey) {
+    if (evt.key === "Enter" && !evt.shiftKey && !evt.isComposing) {
       evt.preventDefault();
       send();
     }
@@ -795,14 +1274,13 @@ export async function renderChat(root, _params, ctx) {
 // ── 广播 ────────────────────────────────────────────────────────────────
 export async function renderBroadcast(root, _params, ctx) {
   root.innerHTML = `
-    <div class="page-head">
-      <div>
-        <h1>广播</h1>
-        <p>面向团队的通知。站内即时到达；短信与企业微信需先订阅并配置通道。</p>
-      </div>
-      ${ctx.user?.role === "admin" ? '<button class="btn btn--primary" id="new-broadcast">新建广播</button>' : ""}
-    </div>
-    <div style="display:grid;grid-template-columns:1fr 320px;gap:26px" id="bc-layout">
+    ${pageHead(
+      "Broadcast · 广播",
+      "广播",
+      "面向团队的通知。站内即时到达；短信与企业微信需先订阅并配置通道。",
+      can(ctx.user, "broadcast.manage") ? '<button class="btn btn--primary" id="new-broadcast">📢 新建广播</button>' : "",
+    )}
+    <div class="broadcast-layout">
       <section id="bc-list">${skeleton(3)}</section>
       <aside class="card" id="bc-subs">
         <div class="panel-title"><h3>我的订阅</h3></div>
@@ -834,10 +1312,11 @@ const DELIVERY_LABELS = {
 
 function broadcastCard(b) {
   const levelLabel = { info: "通知", important: "重要", urgent: "紧急" }[b.level] || "通知";
+  const levelTag = { urgent: "tag--clay", important: "tag--amber" }[b.level] || "tag--sky";
   return `
     <article class="broadcast-item" data-level="${esc(b.level)}">
       <div class="row__meta">
-        <span class="tag ${b.level === "urgent" ? "tag--clay" : ""}">${levelLabel}</span>
+        <span class="tag ${levelTag}">${levelLabel}</span>
         <span>${esc(fromNow(b.sent_at || b.created_at))}</span>
         <span>${esc(b.author_name || "系统")}</span>
       </div>
@@ -947,7 +1426,7 @@ function openBroadcastComposer(ctx) {
      </div>`,
     {
       onMount(view) {
-        view.querySelector("[data-close]").onclick = () => view.querySelector(".modal__close").click();
+        view.querySelector("[data-close]").onclick = () => closeModal();
         view.querySelector("#b-submit").addEventListener("click", async () => {
           const title = val(view, "#b-title");
           const body = val(view, "#b-body");
@@ -961,7 +1440,7 @@ function openBroadcastComposer(ctx) {
               channels,
               send_now: true,
             });
-            view.querySelector(".modal__close").click();
+            closeModal();
             toast(res.status === "sent" ? "广播已发送" : `广播状态：${res.status}`);
             await renderBroadcast(document.getElementById("view"), {}, ctx);
           } catch (err) {
@@ -975,25 +1454,24 @@ function openBroadcastComposer(ctx) {
 
 // ── 关于 ────────────────────────────────────────────────────────────────
 export async function renderAbout(root) {
+  const roleLabel = { admin: "管理员", moderator: "版主", member: "成员" };
   root.innerHTML = `
-    <div class="page-head">
-      <div><h1>关于这个家</h1><p>莫干地球平台由一群人共同构建。这里记录他们，也记录我们自己。</p></div>
-    </div>
-    <div style="display:grid;grid-template-columns:1.4fr 1fr;gap:34px">
+    ${pageHead("About · 关于", "关于这个<span class='serif-em grad-text'>家</span>", "莫干地球平台由一群人共同构建。这里记录他们，也记录我们自己。")}
+    <div class="about-layout">
       <section>
-        <div class="section-title" style="margin-top:0"><h2>团队成员</h2></div>
-        <div id="members" style="display:grid;grid-template-columns:1fr 1fr;gap:12px">${skeleton(2)}</div>
+        <div class="section-title" style="margin-top:0"><h2>团队成员</h2><span>The team</span></div>
+        <div id="members" class="member-grid">${skeleton(2)}</div>
       </section>
       <aside>
-        <div class="section-title" style="margin-top:0"><h2>技术底座</h2></div>
+        <div class="section-title" style="margin-top:0"><h2>技术底座</h2><span>Stack</span></div>
         <div class="card">
           <p class="small" style="line-height:1.9">
             门户后端 FastAPI + SQLite，前端无构建步骤（原生 ES 模块）。
             终端聊天室基于 asyncssh，与网页共用同一条消息总线。
-            所有接口带 OpenAPI 文档，可直接对接内部系统。
+            地图使用内置的 Natural Earth 点阵，不依赖任何第三方瓦片服务。
           </p>
           <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:14px">
-            ${["FastAPI", "SQLite", "asyncssh", "WebSocket", "SSE"].map((t) => `<span class="tag">${t}</span>`).join("")}
+            ${["FastAPI", "SQLite", "asyncssh", "WebSocket", "SSE", "Canvas"].map((t) => `<span class="tag">${t}</span>`).join("")}
           </div>
           <div style="margin-top:16px;display:flex;flex-direction:column;gap:8px">
             <a class="btn btn--sm" href="/api/docs" target="_blank" rel="noopener">接口文档</a>
@@ -1009,11 +1487,11 @@ export async function renderAbout(root) {
       ? members
           .map(
             (m) => `
-        <div class="card card--flat" style="border:1px solid var(--line);border-radius:var(--radius);padding:14px;display:flex;gap:10px;align-items:center">
-          ${avatar(m.display_name, m.avatar_hue ?? 200, 34)}
+        <div class="member-card">
+          ${avatar(m.display_name, m.avatar_hue ?? 200, 40)}
           <div style="min-width:0">
-            <div style="font-size:13.5px;font-weight:600">${esc(m.display_name)}</div>
-            <div class="small muted">${m.role === "admin" ? "管理员" : "成员"}</div>
+            <div style="font-size:14px;font-weight:650">${esc(m.display_name)}</div>
+            <div class="small muted">${roleLabel[m.role] || "成员"}${m.geo_city ? ` · 📍 ${esc(m.geo_city)}` : ""}</div>
           </div>
         </div>`,
           )

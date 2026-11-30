@@ -11,6 +11,7 @@ from ..db import dump_json, get_db, insert, load_json, query_all, query_one
 from ..events import emit
 from ..models import UpdateIn
 from ..security import current_user, iso, now_utc, require_admin
+from ..services import audit
 
 router = APIRouter(prefix="/api/updates", tags=["updates"])
 
@@ -98,6 +99,8 @@ async def create_update(payload: UpdateIn, admin: dict = Depends(require_admin))
             ),
         )
         row = query_one(conn, _SELECT + " WHERE u.id = ?", (new_id,))
+        action = f"update.create.{payload.status}"
+        audit.record(admin, action, f"update:{new_id}", payload.title, conn=conn)
     if payload.status == "published":
         await emit("update.published", {"slug": slug, "title": payload.title})
     return _shape(row or {})
@@ -132,6 +135,8 @@ async def update_update(
             ),
         )
         row = query_one(conn, _SELECT + " WHERE u.id = ?", (update_id,))
+        action = f"update.edit.{payload.status}"
+        audit.record(admin, action, f"update:{update_id}", payload.title, conn=conn)
     if payload.status == "published" and not was_published:
         await emit("update.published", {"slug": current["slug"], "title": payload.title})
     return _shape(row or {})
@@ -141,6 +146,8 @@ async def update_update(
 def delete_update(update_id: int, admin: dict = Depends(require_admin)) -> dict:
     with get_db() as conn:
         changed = conn.execute("DELETE FROM updates WHERE id = ?", (update_id,)).rowcount
+        if changed:
+            audit.record(admin, "update.delete", f"update:{update_id}", conn=conn)
     if not changed:
         raise HTTPException(404, "动态不存在")
     return {"ok": True}

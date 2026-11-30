@@ -81,12 +81,39 @@ class Settings:
     ssh_host: str = os.environ.get("MOGAN_SSH_HOST", "127.0.0.1")
     ssh_port: int = _int("MOGAN_SSH_PORT", 2222)
     ssh_host_key: Path = DATA_DIR / "ssh_host_key"
+    #: 页面上展示给用户的 SSH 地址与端口。容器里监听的是 0.0.0.0、端口也可能被
+    #: 映射成别的值，直接展示监听地址会让人去连 0.0.0.0。留空时自动推断。
+    ssh_public_host: str = os.environ.get("MOGAN_SSH_PUBLIC_HOST", "")
+    ssh_public_port: int = _int("MOGAN_SSH_PUBLIC_PORT", 0)
+
+    def ssh_display(self) -> tuple[str, int]:
+        """(主机, 端口)：显式配置 > 监听地址（非通配时）> PUBLIC_URL 的主机名。"""
+        from urllib.parse import urlparse
+
+        host = self.ssh_public_host
+        if not host:
+            # 这里是"判断是否通配"，不是绑定——S104 不适用
+            wildcard = self.ssh_host in {"0.0.0.0", "::", ""}  # noqa: S104
+            fallback = urlparse(self.public_url).hostname or "127.0.0.1"
+            host = fallback if wildcard else self.ssh_host
+        return host, self.ssh_public_port or self.ssh_port
 
     #: 是否允许公开注册（内部团队门户默认允许）
     allow_registration: bool = _bool("MOGAN_ALLOW_REGISTRATION", True)
 
     #: 部署在反向代理后面时，信任 X-Forwarded-* 头
     trust_proxy: bool = _bool("MOGAN_TRUST_PROXY", False)
+
+    #: 聊天室地图：按登录 IP 解析城市级位置。三种来源按顺序尝试：
+    #:   1. 内网 / 本机地址 → 视为"在办公室"，落在 geo_home；
+    #:   2. MaxMind GeoLite2-City.mmdb（需 pip install maxminddb）→ 完全离线；
+    #:   3. HTTP 接口模板（如 https://ipwho.is/{ip}）→ **会把成员 IP 发给第三方**，
+    #:      默认关闭，启用前请确认符合团队的隐私要求。
+    #: 都没有配置时，公网 IP 的成员只是不出现在地图上，聊天不受影响。
+    geoip_db: str = os.environ.get("MOGAN_GEOIP_DB", "")
+    geoip_url: str = os.environ.get("MOGAN_GEOIP_URL", "")
+    #: 内网用户在地图上的位置："纬度,经度,名称"。默认莫干山。
+    geo_home: str = os.environ.get("MOGAN_GEO_HOME", "30.56,119.87,莫干山")
 
     def ensure_dirs(self) -> None:
         self.data_dir.mkdir(parents=True, exist_ok=True)

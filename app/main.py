@@ -49,8 +49,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
         try:
             app.state.ssh_server = await sshchat.start_server()
+            shown_host, shown_port = settings.ssh_display()
             logger.info(
-                "SSH 聊天室已启动：ssh -p %s <用户名>@%s", settings.ssh_port, settings.ssh_host
+                "SSH 聊天室已启动（监听 %s:%s）：ssh -p %s <用户名>@%s",
+                settings.ssh_host,
+                settings.ssh_port,
+                shown_port,
+                shown_host,
             )
         except Exception as exc:
             logger.warning("SSH 聊天室未能启动（%s），网页功能不受影响", exc)
@@ -70,7 +75,7 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title=settings.app_name,
         description="面向平台开发团队的内部门户：产品动态、留言墙、技术论坛、聊天室与广播。",
-        version="1.0.0",
+        version="1.1.0",
         docs_url="/api/docs",
         openapi_url="/api/openapi.json",
         lifespan=lifespan,

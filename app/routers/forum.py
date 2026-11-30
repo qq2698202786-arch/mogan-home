@@ -6,7 +6,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from ..db import get_db, insert, query_all, query_one
 from ..models import ReplyIn, ThreadIn
-from ..security import iso, now_utc, require_admin, require_user
+from ..security import iso, now_utc, require_perm, require_poster
+from ..services import audit
+
+_moderator = require_perm("content.moderate")
 
 router = APIRouter(prefix="/api/forum", tags=["forum"])
 
@@ -80,7 +83,7 @@ def thread_detail(thread_id: int) -> dict:
 
 
 @router.post("/threads", status_code=201)
-def create_thread(payload: ThreadIn, user: dict = Depends(require_user)) -> dict:
+def create_thread(payload: ThreadIn, user: dict = Depends(require_poster)) -> dict:
     now = iso(now_utc())
     with get_db() as conn:
         cat = query_one(
@@ -100,7 +103,7 @@ def create_thread(payload: ThreadIn, user: dict = Depends(require_user)) -> dict
 
 
 @router.post("/threads/{thread_id}/replies", status_code=201)
-def create_reply(thread_id: int, payload: ReplyIn, user: dict = Depends(require_user)) -> dict:
+def create_reply(thread_id: int, payload: ReplyIn, user: dict = Depends(require_poster)) -> dict:
     now = iso(now_utc())
     with get_db() as conn:
         thread = query_one(conn, "SELECT id, locked FROM forum_threads WHERE id = ?", (thread_id,))
@@ -129,34 +132,60 @@ def create_reply(thread_id: int, payload: ReplyIn, user: dict = Depends(require_
 
 
 @router.post("/threads/{thread_id}/pin")
-def toggle_pin(thread_id: int, admin: dict = Depends(require_admin)) -> dict:
+def toggle_pin(thread_id: int, actor: dict = Depends(_moderator)) -> dict:
     with get_db() as conn:
         row = query_one(conn, "SELECT pinned FROM forum_threads WHERE id = ?", (thread_id,))
         if row is None:
             raise HTTPException(404, "主题不存在")
         value = 0 if row["pinned"] else 1
         conn.execute("UPDATE forum_threads SET pinned = ? WHERE id = ?", (value, thread_id))
+        action = "forum.pin" if value else "forum.unpin"
+        audit.record(actor, action, f"thread:{thread_id}", conn=conn)
     return {"pinned": bool(value)}
 
 
 @router.post("/threads/{thread_id}/lock")
-def toggle_lock(thread_id: int, admin: dict = Depends(require_admin)) -> dict:
+def toggle_lock(thread_id: int, actor: dict = Depends(_moderator)) -> dict:
     with get_db() as conn:
         row = query_one(conn, "SELECT locked FROM forum_threads WHERE id = ?", (thread_id,))
         if row is None:
             raise HTTPException(404, "主题不存在")
         value = 0 if row["locked"] else 1
         conn.execute("UPDATE forum_threads SET locked = ? WHERE id = ?", (value, thread_id))
+        action = "forum.lock" if value else "forum.unlock"
+        audit.record(actor, action, f"thread:{thread_id}", conn=conn)
     return {"locked": bool(value)}
 
 
 @router.delete("/threads/{thread_id}")
-def delete_thread(thread_id: int, admin: dict = Depends(require_admin)) -> dict:
+def delete_thread(thread_id: int, actor: dict = Depends(_moderator)) -> dict:
     """删除主题。回复由外键 ON DELETE CASCADE 一并清除。"""
     with get_db() as conn:
-        changed = conn.execute("DELETE FROM forum_threads WHERE id = ?", (thread_id,)).rowcount
-    if not changed:
-        raise HTTPException(404, "主题不存在")
+        row = query_one(conn, "SELECT title FROM forum_threads WHERE id = ?", (thread_id,))
+        if row is None:
+            raise HTTPException(404, "主题不存在")
+        conn.execute("DELETE FROM forum_threads WHERE id = ?", (thread_id,))
+        audit.record(actor, "forum.delete", f"thread:{thread_id}", row["title"], conn=conn)
+    return {"ok": True}
+
+
+@router.delete("/replies/{reply_id}")
+def delete_reply(reply_id: int, actor: dict = Depends(_moderator)) -> dict:
+    """删除单条回复，并同步冗余的 reply_count / last_reply_at。"""
+    with get_db() as conn:
+        row = query_one(conn, "SELECT thread_id, body FROM forum_replies WHERE id = ?", (reply_id,))
+        if row is None:
+            raise HTTPException(404, "回复不存在")
+        conn.execute("DELETE FROM forum_replies WHERE id = ?", (reply_id,))
+        conn.execute(
+            """UPDATE forum_threads SET
+                 reply_count = (SELECT COUNT(*) FROM forum_replies WHERE thread_id = :t),
+                 last_reply_at = COALESCE(
+                   (SELECT MAX(created_at) FROM forum_replies WHERE thread_id = :t), created_at)
+               WHERE id = :t""",
+            {"t": row["thread_id"]},
+        )
+        audit.record(actor, "forum.reply.delete", f"reply:{reply_id}", row["body"][:80], conn=conn)
     return {"ok": True}
 
 

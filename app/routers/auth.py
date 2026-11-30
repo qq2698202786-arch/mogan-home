@@ -4,25 +4,27 @@ from __future__ import annotations
 
 import secrets
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 
-from ..config import settings
 from ..db import get_db, insert, query_one
 from ..models import LoginIn, RegisterIn, UserOut
 from ..security import (
     COOKIE_NAME,
     clear_session_cookie,
+    client_ip,
     create_session,
     current_user,
     destroy_session,
     hash_password,
     iso,
     now_utc,
+    permissions_for,
     require_user,
     resolve_session,
     set_session_cookie,
     verify_password,
 )
+from ..services import geo, sitecfg
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -35,12 +37,14 @@ def _to_out(row: dict) -> UserOut:
         role=row["role"],
         avatar_hue=row["avatar_hue"],
         bio=row.get("bio"),
+        status=row.get("status") or "active",
+        permissions=sorted(permissions_for(row["role"])),
     )
 
 
 @router.post("/register", response_model=UserOut, status_code=201)
 def register(payload: RegisterIn) -> UserOut:
-    if not settings.allow_registration:
+    if not sitecfg.get("allow_registration"):
         raise HTTPException(403, "本站已关闭注册，请联系管理员开通账号")
 
     try:
@@ -75,14 +79,21 @@ def register(payload: RegisterIn) -> UserOut:
 
 
 @router.post("/login", response_model=UserOut)
-def login(payload: LoginIn, response: Response) -> UserOut:
+def login(
+    payload: LoginIn, request: Request, response: Response, background: BackgroundTasks
+) -> UserOut:
     with get_db() as conn:
         row = query_one(conn, "SELECT * FROM users WHERE username = ?", (payload.username,))
     if row is None or not verify_password(payload.password, row["password_hash"]):
         # 不区分"用户不存在"与"口令错误"，避免账号枚举
         raise HTTPException(401, "用户名或口令不正确")
+    # 口令正确之后才告诉对方"已停用"：不会给猜口令的人泄露额外信息
+    if row.get("status") == "banned":
+        raise HTTPException(403, "该账号已被停用，请联系管理员")
     token = create_session(row["id"])
     set_session_cookie(response, token)
+    # IP 定位可能要调外部接口：放到响应之后做，登录不因此变慢
+    background.add_task(geo.record, row["id"], client_ip(request))
     return _to_out(row)
 
 
@@ -126,11 +137,13 @@ def change_password(
 
 @router.get("/members")
 def members() -> list[dict]:
-    """团队成员列表（用于"关于"页展示，不含敏感字段）。"""
+    """团队成员列表（用于"关于"页展示，不含敏感字段；已停用的账号不展示）。"""
     with get_db() as conn:
         rows = conn.execute(
-            """SELECT id, display_name, role, avatar_hue, bio, last_seen_at
-               FROM users ORDER BY role DESC, id ASC LIMIT 200"""
+            """SELECT id, display_name, role, avatar_hue, bio, last_seen_at, geo_city
+               FROM users WHERE status <> 'banned'
+               ORDER BY CASE role WHEN 'admin' THEN 0 WHEN 'moderator' THEN 1 ELSE 2 END, id
+               LIMIT 200"""
         ).fetchall()
     return [dict(r) for r in rows]
 

@@ -12,8 +12,10 @@ import base64
 import contextlib
 import hashlib
 import hmac
+import ipaddress
 import os
 import secrets
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
 from fastapi import Depends, HTTPException, Request
@@ -84,7 +86,7 @@ def resolve_session(token: str | None) -> dict | None:
     with get_db() as conn:
         row = query_one(
             conn,
-            """SELECT u.id, u.username, u.display_name, u.role, u.avatar_hue, u.bio,
+            """SELECT u.id, u.username, u.display_name, u.role, u.status, u.avatar_hue, u.bio,
                       s.expires_at
                FROM sessions s JOIN users u ON u.id = s.user_id
                WHERE s.token_hash = ?""",
@@ -92,7 +94,8 @@ def resolve_session(token: str | None) -> dict | None:
         )
     if not row:
         return None
-    if row["expires_at"] <= iso(now_utc()):
+    if row["expires_at"] <= iso(now_utc()) or row["status"] == "banned":
+        # 停用账号的会话在封禁时已被删除；这里再拦一道，防止并发窗口里漏网
         destroy_session(token)
         return None
     row.pop("expires_at", None)
@@ -134,6 +137,86 @@ def require_admin(user: dict = Depends(require_user)) -> dict:
     if user["role"] != "admin":
         raise HTTPException(status_code=403, detail="需要管理员权限")
     return user
+
+
+# ── 角色与权限 ───────────────────────────────────────────────────────────
+#
+# 角色是权限的集合，接口只检查"权限"而不检查"角色名"。这样新增一个
+# 角色（例如只管广播的运营）只需要改这张表，不需要逐个接口找 if。
+
+ROLES = ("member", "moderator", "admin")
+
+PERMISSIONS: dict[str, str] = {
+    "console": "进入管理台",
+    "content.moderate": "审核留言、管理论坛主题与回复、删除聊天消息",
+    "members.view": "查看成员列表（含登录地址）",
+    "members.manage": "调整角色、禁言 / 停用、重置口令、增删成员",
+    "updates.manage": "发布与编辑产品动态",
+    "forum.manage": "管理论坛分类",
+    "broadcast.manage": "发送广播、配置投递通道",
+    "settings.manage": "修改站点开关",
+    "audit.view": "查看操作日志",
+}
+
+ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
+    "member": frozenset(),
+    "moderator": frozenset({"console", "content.moderate", "members.view", "audit.view"}),
+    "admin": frozenset(PERMISSIONS),
+}
+
+ROLE_LABELS = {"member": "成员", "moderator": "版主", "admin": "管理员"}
+
+
+def permissions_for(role: str | None) -> frozenset[str]:
+    return ROLE_PERMISSIONS.get(role or "", frozenset())
+
+
+def has_perm(user: dict | None, perm: str) -> bool:
+    return bool(user) and perm in permissions_for(user.get("role"))
+
+
+def require_perm(perm: str) -> Callable[..., dict]:
+    """FastAPI 依赖工厂：`Depends(require_perm("content.moderate"))`。"""
+
+    def _dep(user: dict = Depends(require_user)) -> dict:
+        if not has_perm(user, perm):
+            raise HTTPException(status_code=403, detail=f"需要权限：{PERMISSIONS.get(perm, perm)}")
+        return user
+
+    _dep.__name__ = f"require_{perm.replace('.', '_')}"
+    return _dep
+
+
+def ensure_can_post(user: dict | None) -> None:
+    """被禁言的成员可以浏览，但不能发言（留言墙 / 论坛 / 聊天室共用这条规则）。"""
+    if user and user.get("status") == "muted":
+        raise HTTPException(status_code=403, detail="你已被管理员禁言，暂时不能发言")
+
+
+def require_poster(user: dict = Depends(require_user)) -> dict:
+    ensure_can_post(user)
+    return user
+
+
+# ── 来源地址 ─────────────────────────────────────────────────────────────
+
+
+def client_ip(request_or_ws) -> str | None:
+    """取客户端 IP。只有显式开启 MOGAN_TRUST_PROXY 才读 X-Forwarded-For——
+    否则任何人都能伪造一个头把自己"定位"到任意城市。"""
+    if settings.trust_proxy:
+        # 优先 X-Real-IP（nginx 用 $remote_addr 设置，客户端无法伪造）；
+        # 其次取 X-Forwarded-For 的**最后一跳**——第一项是客户端自己可以随便写的，
+        # nginx 的 $proxy_add_x_forwarded_for 只会在后面追加真实地址。
+        forwarded = request_or_ws.headers.get("x-forwarded-for", "")
+        candidate = request_or_ws.headers.get("x-real-ip", "") or forwarded.split(",")[-1].strip()
+        if candidate:
+            try:
+                return str(ipaddress.ip_address(candidate.strip()))
+            except ValueError:
+                pass
+    client = getattr(request_or_ws, "client", None)
+    return client.host if client else None
 
 
 _last_touch: dict[int, datetime] = {}

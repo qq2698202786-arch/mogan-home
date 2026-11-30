@@ -97,16 +97,40 @@ export const api = {
 
   // 管理台
   adminOverview: () => request("/api/admin/overview"),
-  adminMembers: () => request("/api/admin/members"),
+  adminRoles: () => request("/api/admin/roles"),
+  adminMembers: (params) => request("/api/admin/members" + qs(params)),
+  createMember: (payload) => request("/api/admin/members", { method: "POST", body: payload }),
+  patchMember: (id, payload) => request(`/api/admin/members/${id}`, { method: "PATCH", body: payload }),
   setMemberRole: (id, role) => request(`/api/admin/members/${id}`, { method: "PATCH", body: { role } }),
+  resetPassword: (id) => request(`/api/admin/members/${id}/password`, { method: "POST" }),
+  setMemberGeo: (id, payload) => request(`/api/admin/members/${id}/geo`, { method: "PUT", body: payload }),
   deleteMember: (id) => request(`/api/admin/members/${id}`, { method: "DELETE" }),
+  adminWall: (params) => request("/api/admin/wall" + qs(params)),
+  wallBatch: (ids, action) => request("/api/admin/wall/batch", { method: "POST", body: { ids, action } }),
   deleteThread: (id) => request(`/api/forum/threads/${id}`, { method: "DELETE" }),
+  pinThread: (id) => request(`/api/forum/threads/${id}/pin`, { method: "POST" }),
+  lockThread: (id) => request(`/api/forum/threads/${id}/lock`, { method: "POST" }),
+  moveThread: (id, categoryId) =>
+    request(`/api/admin/forum/threads/${id}`, { method: "PATCH", body: { category_id: categoryId } }),
+  deleteReply: (id) => request(`/api/forum/replies/${id}`, { method: "DELETE" }),
+  createCategory: (payload) => request("/api/admin/forum/categories", { method: "POST", body: payload }),
+  updateCategory: (id, payload) => request(`/api/admin/forum/categories/${id}`, { method: "PATCH", body: payload }),
+  deleteCategory: (id) => request(`/api/admin/forum/categories/${id}`, { method: "DELETE" }),
+  adminChat: (params) => request("/api/admin/chat" + qs(params)),
+  adminSettings: () => request("/api/admin/settings"),
+  saveSettings: (values) => request("/api/admin/settings", { method: "PUT", body: { values } }),
+  audit: (params) => request("/api/admin/audit" + qs(params)),
   deleteChannel: (key) => request(`/api/broadcast/channels/${key}`, { method: "DELETE" }),
 
   // 聊天
   chatHistory: (room = "lobby") => request(`/api/chat/history?room=${room}`),
+  chatGeo: () => request("/api/chat/geo"),
+  deleteChat: (id) => request(`/api/chat/messages/${id}`, { method: "DELETE" }),
   chatSshInfo: () => request("/api/chat/ssh"),
 };
+
+/** 当前用户是否拥有某项权限（仅用于决定显示哪些按钮；服务端会再校验） */
+export const can = (user, perm) => Boolean(user && (user.permissions || []).includes(perm));
 
 /** 订阅服务端事件流（SSE）。返回一个可关闭的句柄。 */
 export function subscribeEvents(kinds, onEvent) {
@@ -122,4 +146,18 @@ export function subscribeEvents(kinds, onEvent) {
     });
   }
   return source;
+}
+
+/**
+ * 应用内事件：app.js 收到 SSE 后在 window 上派发 `mogan:<kind>`，
+ * 视图用 onAppEvent 订阅，返回取消函数——离开视图时调用，避免泄漏。
+ */
+export function onAppEvent(kind, handler) {
+  const listener = (evt) => handler(evt.detail);
+  window.addEventListener(`mogan:${kind}`, listener);
+  return () => window.removeEventListener(`mogan:${kind}`, listener);
+}
+
+export function emitAppEvent(kind, payload) {
+  window.dispatchEvent(new CustomEvent(`mogan:${kind}`, { detail: payload }));
 }

@@ -14,3 +14,7 @@ __pycache__/
 # 编辑器 / 系统
 .DS_Store
 *.swp
+
+# Docker：compose 变量文件、离线定位库
+.env
+geoip/

@@ -17,11 +17,21 @@ CREATE TABLE IF NOT EXISTS users (
     display_name  TEXT    NOT NULL,
     email         TEXT,
     password_hash TEXT    NOT NULL,
-    role          TEXT    NOT NULL DEFAULT 'member',   -- member | admin
+    role          TEXT    NOT NULL DEFAULT 'member',   -- member | moderator | admin
+    status        TEXT    NOT NULL DEFAULT 'active',   -- active | muted | banned
     avatar_hue    INTEGER NOT NULL DEFAULT 0,
     bio           TEXT,
     created_at    TEXT    NOT NULL,
-    last_seen_at  TEXT
+    last_seen_at  TEXT,
+    -- 最近一次登录（网页 / WebSocket / SSH）的来源地址与解析出的城市级位置。
+    -- 坐标在写入时就已粗化到 0.1°（约 10 km），库里不保存更精确的位置。
+    last_ip       TEXT,
+    geo_lat       REAL,
+    geo_lon       REAL,
+    geo_city      TEXT,
+    geo_country   TEXT,
+    geo_source    TEXT,                                -- lan | mmdb | http | manual
+    geo_at        TEXT
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
@@ -54,7 +64,7 @@ CREATE TABLE IF NOT EXISTS wall_posts (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     author_id     INTEGER REFERENCES users(id) ON DELETE SET NULL,
     guest_name    TEXT,                                -- 允许访客/外部伙伴留言
-    kind          TEXT    NOT NULL DEFAULT 'text',     -- text | audio | video
+    kind          TEXT    NOT NULL DEFAULT 'text',     -- text | image | audio | video
     text          TEXT,
     media_path    TEXT,                                -- 相对 data/media 的文件名
     media_mime    TEXT,
@@ -157,4 +167,35 @@ CREATE TABLE IF NOT EXISTS broadcast_subscriptions (
     verified   INTEGER NOT NULL DEFAULT 0,
     created_at TEXT    NOT NULL,
     PRIMARY KEY (user_id, channel_key)
+);
+
+-- ── 管理：审计日志 / 运行时设置 / IP 定位缓存 ─────────────────────────────
+-- 审计日志只追加不修改：谁、在什么时候、对什么、做了什么。
+CREATE TABLE IF NOT EXISTS audit_log (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    actor_id    INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    actor_name  TEXT    NOT NULL,                      -- 冗余：成员被删后日志仍可读
+    action      TEXT    NOT NULL,                      -- 例如 wall.approve / member.ban
+    target      TEXT,                                  -- 例如 wall:12 / user:3
+    detail      TEXT,
+    created_at  TEXT    NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_audit_time ON audit_log(id DESC);
+
+-- 管理台可改的开关。未出现的键回落到环境变量（config.py）。
+CREATE TABLE IF NOT EXISTS site_settings (
+    key         TEXT    PRIMARY KEY,
+    value       TEXT    NOT NULL,                      -- JSON
+    updated_at  TEXT    NOT NULL,
+    updated_by  INTEGER REFERENCES users(id) ON DELETE SET NULL
+);
+
+CREATE TABLE IF NOT EXISTS geo_cache (
+    ip          TEXT    PRIMARY KEY,
+    lat         REAL,
+    lon         REAL,
+    city        TEXT,
+    country     TEXT,
+    source      TEXT    NOT NULL,
+    resolved_at TEXT    NOT NULL
 );

@@ -1,0 +1,47 @@
+# 莫干地球之家 · Docker Compose
+#
+#   cp deploy/docker.env.example .env     # 按需修改（至少 MOGAN_PUBLIC_URL）
+#   docker compose up -d --build
+#   docker compose logs -f                # 未设置管理员口令时，初始口令打印在这里
+#
+# 数据全部在命名卷 mogan-data（/data）里；升级 = 拉新代码后再 up -d --build，
+# 老库会在启动时自动补列。备份见 README「Docker 部署」。
+services:
+  mogan-home:
+    build: .
+    image: mogan-home:1.1
+    container_name: mogan-home
+    restart: unless-stopped
+    # 两个端口都只映射到 MOGAN_BIND（默认所有接口）。
+    # 只想在 Tailscale 内网可见：MOGAN_BIND=100.x.y.z；只给本机反代用：127.0.0.1
+    ports:
+      - "${MOGAN_BIND:-0.0.0.0}:${MOGAN_HTTP_PORT:-8088}:8088"
+      - "${MOGAN_BIND:-0.0.0.0}:${MOGAN_SSH_PUBLIC_PORT:-2222}:2222"
+    environment:
+      MOGAN_PUBLIC_URL: ${MOGAN_PUBLIC_URL:-http://localhost:8088}
+      MOGAN_SECRET_KEY: ${MOGAN_SECRET_KEY:-}
+      # 首次启动（空库）才生效；留空则自动生成并打印到日志
+      MOGAN_ADMIN_USER: ${MOGAN_ADMIN_USER:-admin}
+      MOGAN_ADMIN_PASSWORD: ${MOGAN_ADMIN_PASSWORD:-}
+      MOGAN_DEMO_DATA: ${MOGAN_DEMO_DATA:-false}
+      # 聊天页上展示的 SSH 命令；留空则取 MOGAN_PUBLIC_URL 的主机名
+      MOGAN_SSH_PUBLIC_HOST: ${MOGAN_SSH_PUBLIC_HOST:-}
+      MOGAN_SSH_PUBLIC_PORT: ${MOGAN_SSH_PUBLIC_PORT:-2222}
+      MOGAN_SSH_ENABLED: ${MOGAN_SSH_ENABLED:-true}
+      MOGAN_ALLOW_REGISTRATION: ${MOGAN_ALLOW_REGISTRATION:-true}
+      MOGAN_WALL_REVIEW: ${MOGAN_WALL_REVIEW:-true}
+      MOGAN_WALL_GUEST: ${MOGAN_WALL_GUEST:-true}
+      MOGAN_MAX_UPLOAD_MB: ${MOGAN_MAX_UPLOAD_MB:-64}
+      MOGAN_TRUST_PROXY: ${MOGAN_TRUST_PROXY:-false}
+      MOGAN_GEO_HOME: ${MOGAN_GEO_HOME:-30.56,119.87,莫干山}
+      MOGAN_GEOIP_DB: ${MOGAN_GEOIP_DB:-}
+      MOGAN_GEOIP_URL: ${MOGAN_GEOIP_URL:-}
+    volumes:
+      - mogan-data:/data
+      # 离线 IP 定位：取消注释并设置 MOGAN_GEOIP_DB=/geoip/GeoLite2-City.mmdb
+      # - ./geoip:/geoip:ro
+    # 与 --timeout-graceful-shutdown 10 配合：给长连接留出关闭时间
+    stop_grace_period: 15s
+
+volumes:
+  mogan-data:

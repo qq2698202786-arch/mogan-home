@@ -2,21 +2,25 @@
  * 管理台（#/admin）。
  *
  * 设计取向：这是运营/维护者每天要用的页面，密度优先于留白。
- * 六个分区各自独立加载，一个分区失败不影响其他分区。
+ * 分区按**权限**出现：版主只看到审核相关的分区，管理员看到全部。
+ * 每个分区各自加载，一个分区失败不影响其他分区；真正的权限校验在服务端。
  */
 
-import { api, ApiError } from "./api.js";
-import { closeModal, esc, fromNow, openModal, skeleton, toast, val } from "./ui.js";
+import { api, ApiError, can } from "./api.js";
+import { avatar, closeModal, esc, fromNow, openModal, skeleton, toast, val } from "./ui.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
 
 const SECTIONS = [
-  { key: "overview", label: "概览" },
-  { key: "updates", label: "产品动态" },
-  { key: "wall", label: "留言审核" },
-  { key: "forum", label: "论坛管理" },
-  { key: "broadcast", label: "广播与通道" },
-  { key: "members", label: "成员" },
+  { key: "overview", label: "概览", ico: "◎", perm: "console" },
+  { key: "wall", label: "留言审核", ico: "☁", perm: "content.moderate" },
+  { key: "forum", label: "论坛管理", ico: "✎", perm: "content.moderate" },
+  { key: "chat", label: "聊天记录", ico: "✉", perm: "content.moderate" },
+  { key: "updates", label: "产品动态", ico: "✦", perm: "updates.manage" },
+  { key: "broadcast", label: "广播与通道", ico: "📢", perm: "broadcast.manage" },
+  { key: "members", label: "成员与权限", ico: "👥", perm: "members.view" },
+  { key: "settings", label: "站点设置", ico: "⚙", perm: "console" },
+  { key: "audit", label: "操作日志", ico: "≡", perm: "audit.view" },
 ];
 
 const STATUS_LABEL = {
@@ -30,17 +34,20 @@ const STATUS_LABEL = {
   skipped: "已跳过",
   failed: "投递失败",
 };
+const ROLE_LABEL = { admin: "管理员", moderator: "版主", member: "成员" };
+const ACCOUNT_LABEL = { active: "正常", muted: "禁言", banned: "停用" };
+const KIND_LABEL = { text: "文字", image: "照片", audio: "语音", video: "视频" };
 
 const errText = (err) => (err instanceof ApiError ? err.detail : "操作失败");
 
 export async function renderAdmin(root, _params, ctx) {
-  if (!ctx.user || ctx.user.role !== "admin") {
+  if (!can(ctx.user, "console")) {
     root.innerHTML = `
-      <div class="page-head"><div><h1>管理台</h1><p>只有管理员可以进入。</p></div></div>
+      <div class="page-head"><div><div class="eyebrow">Console</div><h1>管理台</h1><p>只有管理员与版主可以进入。</p></div></div>
       <div class="empty">${
         ctx.user
-          ? "当前账号不是管理员。如需权限，请联系现有管理员在「成员」中调整。"
-          : '<a href="#" id="admin-login" style="color:var(--bamboo)">登录</a> 后进入管理台'
+          ? "当前账号没有管理权限。如需权限，请联系管理员在「成员与权限」中调整。"
+          : '<a href="#" id="admin-login">登录</a> 后进入管理台'
       }</div>`;
     $("#admin-login", root)?.addEventListener("click", (evt) => {
       evt.preventDefault();
@@ -49,26 +56,31 @@ export async function renderAdmin(root, _params, ctx) {
     return;
   }
 
-  const active = new URLSearchParams(location.hash.split("?")[1] || "").get("tab") || "overview";
+  const sections = SECTIONS.filter((s) => can(ctx.user, s.perm));
+  const requested = new URLSearchParams(location.hash.split("?")[1] || "").get("tab");
+  const active = sections.some((s) => s.key === requested) ? requested : "overview";
 
   root.innerHTML = `
     <div class="page-head">
       <div>
+        <div class="eyebrow">Console · 管理台</div>
         <h1>管理台</h1>
-        <p>内容审核、动态发布、通道配置与成员管理。所有操作即时生效。</p>
+        <p>内容审核、成员权限、站点开关与操作日志。所有操作即时生效，并记录在日志中。</p>
       </div>
-      <span class="pill">@${esc(ctx.user.username)} · 管理员</span>
+      <span class="pill">${avatar(ctx.user.display_name, ctx.user.avatar_hue, 20)} @${esc(ctx.user.username)} · ${ROLE_LABEL[ctx.user.role]}</span>
     </div>
     <div class="admin-layout">
       <nav class="admin-tabs" id="admin-tabs">
-        ${SECTIONS.map(
-          (s) =>
-            `<button data-tab="${s.key}" aria-current="${s.key === active}">${s.label}${
-              s.key === "wall" ? '<span class="admin-tabs__badge" id="badge-wall" hidden></span>' : ""
-            }</button>`,
-        ).join("")}
+        ${sections
+          .map(
+            (s) =>
+              `<button data-tab="${s.key}" aria-current="${s.key === active}"><span class="ico">${s.ico}</span>${s.label}${
+                s.key === "wall" ? '<span class="admin-tabs__badge" id="badge-wall" hidden></span>' : ""
+              }</button>`,
+          )
+          .join("")}
       </nav>
-      <section id="admin-panel">${skeleton(3)}</section>
+      <section class="admin-panel" id="admin-panel">${skeleton(3)}</section>
     </div>`;
 
   const panel = $("#admin-panel", root);
@@ -79,7 +91,7 @@ export async function renderAdmin(root, _params, ctx) {
       b.setAttribute("aria-current", String(b.dataset.tab === key)),
     );
     panel.innerHTML = skeleton(3);
-    PANELS[key](panel, ctx);
+    PANELS[key](panel, ctx, goto);
   };
 
   $("#admin-tabs", root).addEventListener("click", (evt) => {
@@ -87,40 +99,79 @@ export async function renderAdmin(root, _params, ctx) {
     if (btn) goto(btn.dataset.tab);
   });
 
-  // 待审数量红点
+  refreshBadge(root);
+  goto(active);
+}
+
+function refreshBadge(root = document) {
   api
     .adminOverview()
     .then((o) => {
       const badge = $("#badge-wall", root);
-      if (badge && o.wall_pending > 0) {
-        badge.textContent = String(o.wall_pending);
-        badge.hidden = false;
-      }
-      ctx.adminOverview = o;
+      if (!badge) return;
+      badge.textContent = String(o.wall_pending);
+      badge.hidden = !(o.wall_pending > 0);
     })
     .catch(() => {});
-
-  goto(active);
 }
 
-// ── 概览 ────────────────────────────────────────────────────────────────
+/** 近 14 天活跃度：单一序列柱状图，一种色相；悬停显示当天数值 */
+function activityChart(rows) {
+  const byDay = new Map(rows.map((r) => [r.day, r.n]));
+  const days = [];
+  for (let i = 13; i >= 0; i -= 1) {
+    const d = new Date(Date.now() - i * 86400000).toISOString().slice(0, 10);
+    days.push([d, byDay.get(d) || 0]);
+  }
+  const max = Math.max(1, ...days.map(([, n]) => n));
+  const total = days.reduce((s, [, n]) => s + n, 0);
+  return `
+    <div class="activity" role="img" aria-label="近 14 天共 ${total} 条新内容">
+      ${days
+        .map(
+          ([d, n]) =>
+            `<div class="activity__bar" data-zero="${n === 0}" style="height:${n === 0 ? 2 : Math.max(6, (n / max) * 100)}%"
+                  title="${d.slice(5)}：${n} 条"></div>`,
+        )
+        .join("")}
+    </div>
+    <div class="activity__axis"><span>${days[0][0].slice(5)}</span><span>共 ${total} 条</span><span>今天</span></div>`;
+}
+
+const auditRows = (items) =>
+  items.length
+    ? items
+        .map(
+          (a) => `
+      <div class="audit-row">
+        <span class="small muted" style="min-width:72px">${esc(fromNow(a.created_at))}</span>
+        <span style="font-weight:600">${esc(a.actor_name)}</span>
+        <span class="audit-row__action">${esc(a.action)}</span>
+        <span class="small muted" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(a.detail || a.target || "")}</span>
+      </div>`,
+        )
+        .join("")
+    : '<div class="small muted">还没有操作记录。</div>';
+
+// ── 各分区 ──────────────────────────────────────────────────────────────
 const PANELS = {
-  async overview(panel) {
+  async overview(panel, ctx, goto) {
     try {
       const o = await api.adminOverview();
       const todo = [
-        { label: "待审核留言", n: o.wall_pending, tab: "wall", hint: "访客与音视频留言需要人工确认" },
-        { label: "动态草稿", n: o.update_drafts, tab: "updates", hint: "草稿不会出现在前台" },
-        { label: "通道未配置", n: o.channels_unconfigured, tab: "broadcast", hint: "未配置的通道投递时会被跳过" },
-        { label: "投递异常", n: o.broadcast_issues, tab: "broadcast", hint: "failed / partial 的广播" },
-      ];
+        { label: "待审核留言", n: o.wall_pending, tab: "wall", hint: "访客与图片 / 音视频留言需要人工确认", perm: "content.moderate" },
+        { label: "动态草稿", n: o.update_drafts, tab: "updates", hint: "草稿不会出现在前台", perm: "updates.manage" },
+        { label: "通道未配置", n: o.channels_unconfigured, tab: "broadcast", hint: "未配置的通道投递时会被跳过", perm: "broadcast.manage" },
+        { label: "投递异常", n: o.broadcast_issues, tab: "broadcast", hint: "failed / partial 的广播", perm: "broadcast.manage" },
+        { label: "禁言 / 停用的成员", n: o.muted + o.banned, tab: "members", hint: "定期复核，避免误伤", perm: "members.view" },
+      ].filter((t) => can(ctx.user, t.perm));
       panel.innerHTML = `
         <div class="admin-stats">
           ${[
-            ["成员", o.members, `${o.admins} 名管理员`],
-            ["动态", o.updates, `${o.update_drafts} 篇草稿`],
-            ["主题", o.threads, ""],
-            ["留言", o.wall_approved, `${o.wall_pending} 条待审`],
+            ["成员", o.members, `${o.admins} 管理员 · ${o.moderators} 版主`],
+            ["天上的云", o.wall_approved, `${o.wall_images} 照片 · ${o.wall_av} 音视频`],
+            ["论坛", o.threads, `${o.replies} 条回复`],
+            ["今日聊天", o.chat_today, `累计 ${o.chat_total} · ${o.located} 人在地图上`],
           ]
             .map(
               ([label, value, sub]) => `
@@ -132,29 +183,36 @@ const PANELS = {
             )
             .join("")}
         </div>
-        <div class="section-title" style="margin-top:32px"><h2>待办</h2></div>
-        <div class="list">
-          ${todo
-            .map(
-              (t) => `
-            <div class="admin-todo" data-goto="${t.tab}">
-              <div style="flex:1">
-                <div class="admin-todo__label">${esc(t.label)}</div>
-                <div class="small muted">${esc(t.hint)}</div>
-              </div>
-              <div class="admin-todo__n" data-zero="${t.n === 0}">${t.n}</div>
-              <span class="muted">→</span>
-            </div>`,
-            )
-            .join("")}
-        </div>
-        <p class="small muted" style="margin-top:18px">
-          提示：管理台所有接口都要求管理员身份；前台页面不会出现这些按钮。
-        </p>`;
+        <div class="admin-two">
+          <div class="admin-box">
+            <h3>待办</h3>
+            ${todo
+              .map(
+                (t) => `
+              <div class="admin-todo" data-goto="${t.tab}">
+                <div style="flex:1">
+                  <div class="admin-todo__label">${esc(t.label)}</div>
+                  <div class="small muted">${esc(t.hint)}</div>
+                </div>
+                <div class="admin-todo__n" data-zero="${t.n === 0}">${t.n}</div>
+                <span class="muted">→</span>
+              </div>`,
+              )
+              .join("")}
+          </div>
+          <div style="display:flex;flex-direction:column;gap:18px">
+            <div class="admin-box"><h3>近 14 天新内容</h3>${activityChart(o.activity || [])}</div>
+            ${
+              can(ctx.user, "audit.view")
+                ? `<div class="admin-box"><h3 style="display:flex;justify-content:space-between">最近操作 <a class="small muted" href="#" data-goto="audit">全部 →</a></h3>${auditRows(o.recent_audit || [])}</div>`
+                : ""
+            }
+          </div>
+        </div>`;
       panel.querySelectorAll("[data-goto]").forEach((row) => {
-        row.addEventListener("click", () => {
-          const btn = document.querySelector(`[data-tab="${row.dataset.goto}"]`);
-          btn?.click();
+        row.addEventListener("click", (evt) => {
+          evt.preventDefault();
+          goto(row.dataset.goto);
         });
       });
     } catch (err) {
@@ -162,12 +220,360 @@ const PANELS = {
     }
   },
 
+  // ── 留言审核 ──────────────────────────────────────────────────────────
+  async wall(panel) {
+    panel.innerHTML = `
+      <div class="admin-toolbar">
+        <h2>留言审核</h2>
+        <div class="admin-toolbar__group">
+          <div class="tabs" id="wall-filter">
+            <button data-filter="pending" aria-selected="true">待审 <span data-c="pending"></span></button>
+            <button data-filter="approved" aria-selected="false">已通过 <span data-c="approved"></span></button>
+            <button data-filter="hidden" aria-selected="false">已隐藏 <span data-c="hidden"></span></button>
+          </div>
+          <select class="select select--sm" id="wall-kind" style="width:auto">
+            <option value="">全部类型</option>
+            ${Object.entries(KIND_LABEL).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}
+          </select>
+          <input class="input input--sm" id="wall-q" placeholder="搜索内容或作者" style="width:180px" />
+        </div>
+      </div>
+      <div id="wall-rows">${skeleton(2)}</div>
+      <div id="wall-batch"></div>`;
+
+    const box = $("#wall-rows", panel);
+    const batchBox = $("#wall-batch", panel);
+    const filters = { status: "pending", kind: "", q: "" };
+    const selected = new Set();
+    let items = [];
+
+    const paintBatch = () => {
+      if (!selected.size) {
+        batchBox.innerHTML = "";
+        return;
+      }
+      batchBox.innerHTML = `
+        <div class="batch-bar">
+          <span class="small" style="flex:1">已选 ${selected.size} 条</span>
+          ${filters.status !== "approved" ? '<button class="btn btn--sm" data-batch="approve">全部通过</button>' : ""}
+          ${filters.status !== "hidden" ? '<button class="btn btn--sm" data-batch="hide">全部隐藏</button>' : ""}
+          <button class="btn btn--sm btn--danger" data-batch="delete">删除</button>
+          <button class="btn btn--sm btn--ghost" data-batch="clear">取消</button>
+        </div>`;
+    };
+
+    const paint = () => {
+      box.innerHTML = items.length
+        ? `<table class="admin-table">
+            <thead><tr><th><input type="checkbox" class="check" id="wall-all" aria-label="全选" /></th>
+              <th>内容</th><th>作者</th><th>类型</th><th>时间</th><th class="right">操作</th></tr></thead>
+            <tbody>
+              ${items
+                .map(
+                  (p) => `
+                <tr data-selected="${selected.has(p.id)}">
+                  <td><input type="checkbox" class="check" data-pick="${p.id}" ${selected.has(p.id) ? "checked" : ""} aria-label="选择" /></td>
+                  <td style="max-width:440px">
+                    <div style="display:flex;gap:12px;align-items:center">
+                      ${
+                        p.kind === "image" && p.media_url
+                          ? `<a href="${esc(p.media_url)}" target="_blank" rel="noopener"><img class="admin-thumb" src="${esc(p.media_url)}" alt="" loading="lazy" /></a>`
+                          : p.media_url
+                            ? `<a class="admin-thumb" href="${esc(p.media_url)}" target="_blank" rel="noopener" title="打开媒体">${p.kind === "video" ? "🎬" : "🎙"}</a>`
+                            : ""
+                      }
+                      <div class="admin-table__text">${esc((p.text || "（无文字）").slice(0, 140))}</div>
+                    </div>
+                  </td>
+                  <td class="small">${esc(p.user_name || p.guest_name || "访客")}${p.guest_name ? ' <span class="tag">访客</span>' : ""}</td>
+                  <td><span class="tag">${KIND_LABEL[p.kind] || p.kind}</span></td>
+                  <td class="small muted">${esc(fromNow(p.created_at))}</td>
+                  <td class="right admin-actions">
+                    ${p.status !== "approved" ? `<button class="btn btn--sm" data-set="${p.id}" data-action="approve">通过</button>` : ""}
+                    ${p.status !== "hidden" ? `<button class="btn btn--sm" data-set="${p.id}" data-action="hide">隐藏</button>` : ""}
+                    <button class="btn btn--sm btn--danger" data-set="${p.id}" data-action="delete">删除</button>
+                  </td>
+                </tr>`,
+                )
+                .join("")}
+            </tbody>
+          </table>`
+        : `<div class="empty">${filters.status === "pending" && !filters.q && !filters.kind ? "没有待审留言，很好。☁️" : "这里还没有内容。"}</div>`;
+      paintBatch();
+    };
+
+    const run = async (ids, action) => {
+      if (action === "delete" && !confirm(`删除 ${ids.length} 条留言？媒体文件会一并删除。`)) return;
+      try {
+        const res = await api.wallBatch(ids, action);
+        toast({ approve: "已通过，前台可见", hide: "已隐藏", delete: "已删除" }[action] + `（${res.affected} 条）`);
+        ids.forEach((id) => selected.delete(id));
+        refreshBadge();
+        await reload();
+      } catch (err) {
+        toast(errText(err), "error");
+      }
+    };
+
+    box.addEventListener("click", (evt) => {
+      const btn = evt.target.closest("[data-set]");
+      if (btn) run([Number(btn.dataset.set)], btn.dataset.action);
+    });
+    box.addEventListener("change", (evt) => {
+      if (evt.target.id === "wall-all") {
+        items.forEach((p) => (evt.target.checked ? selected.add(p.id) : selected.delete(p.id)));
+        paint();
+        return;
+      }
+      const pick = evt.target.closest("[data-pick]");
+      if (!pick) return;
+      const id = Number(pick.dataset.pick);
+      if (pick.checked) selected.add(id);
+      else selected.delete(id);
+      pick.closest("tr").dataset.selected = String(pick.checked);
+      paintBatch();
+    });
+    batchBox.addEventListener("click", (evt) => {
+      const btn = evt.target.closest("[data-batch]");
+      if (!btn) return;
+      if (btn.dataset.batch === "clear") {
+        selected.clear();
+        paint();
+      } else {
+        run([...selected], btn.dataset.batch);
+      }
+    });
+
+    const reload = async () => {
+      try {
+        const res = await api.adminWall(filters);
+        items = res.items;
+        panel.querySelectorAll("[data-c]").forEach((n) => {
+          const c = res.counts[n.dataset.c] || 0;
+          n.textContent = c ? String(c) : "";
+        });
+        paint();
+      } catch (err) {
+        box.innerHTML = `<div class="empty">${esc(errText(err))}</div>`;
+      }
+    };
+
+    $("#wall-filter", panel).addEventListener("click", (evt) => {
+      const btn = evt.target.closest("[data-filter]");
+      if (!btn) return;
+      filters.status = btn.dataset.filter;
+      selected.clear();
+      $("#wall-filter", panel)
+        .querySelectorAll("[data-filter]")
+        .forEach((b) => b.setAttribute("aria-selected", String(b.dataset.filter === filters.status)));
+      reload();
+    });
+    $("#wall-kind", panel).addEventListener("change", (evt) => {
+      filters.kind = evt.target.value;
+      reload();
+    });
+    let timer = null;
+    $("#wall-q", panel).addEventListener("input", (evt) => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        filters.q = evt.target.value.trim();
+        reload();
+      }, 250);
+    });
+
+    await reload();
+  },
+
+  // ── 论坛管理 ──────────────────────────────────────────────────────────
+  async forum(panel, ctx) {
+    const manageCats = can(ctx.user, "forum.manage");
+    panel.innerHTML = `
+      <div class="admin-toolbar">
+        <h2>论坛管理</h2>
+        ${manageCats ? '<button class="btn btn--sm" id="new-cat">＋ 新建分类</button>' : ""}
+      </div>
+      <div id="cat-table">${skeleton(1)}</div>
+      <div class="section-title" style="margin-top:28px"><h2>主题</h2></div>
+      <div id="forum-table">${skeleton(2)}</div>`;
+
+    let categories = [];
+
+    const reloadCats = async () => {
+      const box = $("#cat-table", panel);
+      try {
+        categories = (await api.categories()).items;
+        box.innerHTML = `<table class="admin-table">
+          <thead><tr><th>分类</th><th>标识</th><th>排序</th><th>主题 / 回复</th><th class="right">${manageCats ? "操作" : ""}</th></tr></thead>
+          <tbody>${categories
+            .map(
+              (c) => `<tr>
+                <td><div class="admin-table__title">${esc(c.name)}</div><div class="small muted">${esc(c.description || "")}</div></td>
+                <td class="mono small">${esc(c.slug)}</td>
+                <td class="mono small">${c.sort}</td>
+                <td class="small">${c.thread_count} / ${c.reply_count}</td>
+                <td class="right admin-actions">${
+                  manageCats
+                    ? `<button class="btn btn--sm" data-edit-cat="${c.id}">编辑</button>
+                       <button class="btn btn--sm btn--danger" data-del-cat="${c.id}" ${c.thread_count ? 'title="分类下还有主题"' : ""}>删除</button>`
+                    : ""
+                }</td>
+              </tr>`,
+            )
+            .join("")}</tbody></table>`;
+        box.querySelectorAll("[data-edit-cat]").forEach((b) =>
+          b.addEventListener("click", () =>
+            openCategoryEditor(categories.find((c) => c.id === Number(b.dataset.editCat)), reloadCats),
+          ),
+        );
+        box.querySelectorAll("[data-del-cat]").forEach((b) =>
+          b.addEventListener("click", async () => {
+            if (!confirm("删除这个分类？")) return;
+            try {
+              await api.deleteCategory(Number(b.dataset.delCat));
+              toast("分类已删除");
+              await reloadCats();
+            } catch (err) {
+              toast(errText(err), "error");
+            }
+          }),
+        );
+      } catch (err) {
+        box.innerHTML = `<div class="empty">${esc(errText(err))}</div>`;
+      }
+    };
+
+    const reloadThreads = async () => {
+      const box = $("#forum-table", panel);
+      try {
+        const { items } = await api.threads({ limit: 100 });
+        box.innerHTML = items.length
+          ? `<table class="admin-table">
+              <thead><tr><th>主题</th><th>分类</th><th>回复</th><th>状态</th><th class="right">操作</th></tr></thead>
+              <tbody>
+                ${items
+                  .map(
+                    (t) => `
+                  <tr>
+                    <td><a class="admin-table__title" href="#/forum/t/${t.id}">${esc(t.title)}</a>
+                      <div class="small muted">${esc(t.author_name || "匿名")} · ${esc(fromNow(t.created_at))}</div>
+                    </td>
+                    <td><select class="select select--sm" data-move="${t.id}">
+                      ${categories.map((c) => `<option value="${c.id}" ${c.id === t.category_id ? "selected" : ""}>${esc(c.name)}</option>`).join("")}
+                    </select></td>
+                    <td class="mono">${t.reply_count}</td>
+                    <td>
+                      ${t.pinned ? '<span class="tag tag--bamboo">置顶</span>' : ""}
+                      ${t.locked ? '<span class="tag tag--clay">已锁定</span>' : ""}
+                    </td>
+                    <td class="right admin-actions">
+                      <button class="btn btn--sm" data-pin="${t.id}">${t.pinned ? "取消置顶" : "置顶"}</button>
+                      <button class="btn btn--sm" data-lock="${t.id}">${t.locked ? "解锁" : "锁定"}</button>
+                      <button class="btn btn--sm btn--danger" data-del="${t.id}">删除</button>
+                    </td>
+                  </tr>`,
+                  )
+                  .join("")}
+              </tbody>
+            </table>`
+          : '<div class="empty">还没有主题。</div>';
+
+        const hit = async (fn, okMsg) => {
+          try {
+            await fn();
+            toast(okMsg);
+            await reloadThreads();
+          } catch (err) {
+            toast(errText(err), "error");
+          }
+        };
+        box.querySelectorAll("[data-pin]").forEach((b) =>
+          b.addEventListener("click", () => hit(() => api.pinThread(Number(b.dataset.pin)), "已更新置顶")),
+        );
+        box.querySelectorAll("[data-lock]").forEach((b) =>
+          b.addEventListener("click", () => hit(() => api.lockThread(Number(b.dataset.lock)), "已更新锁定")),
+        );
+        box.querySelectorAll("[data-move]").forEach((s) =>
+          s.addEventListener("change", () =>
+            hit(() => api.moveThread(Number(s.dataset.move), Number(s.value)), "已移动到新分类"),
+          ),
+        );
+        box.querySelectorAll("[data-del]").forEach((b) =>
+          b.addEventListener("click", () => {
+            if (!confirm("删除主题会连同全部回复一起删除，确定？")) return;
+            hit(() => api.deleteThread(Number(b.dataset.del)), "已删除");
+          }),
+        );
+      } catch (err) {
+        box.innerHTML = `<div class="empty">${esc(errText(err))}</div>`;
+      }
+    };
+
+    $("#new-cat", panel)?.addEventListener("click", () => openCategoryEditor(null, reloadCats));
+    await reloadCats();
+    await reloadThreads();
+  },
+
+  // ── 聊天记录 ──────────────────────────────────────────────────────────
+  async chat(panel) {
+    panel.innerHTML = `
+      <div class="admin-toolbar">
+        <h2>聊天记录</h2>
+        <input class="input input--sm" id="chat-q" placeholder="搜索消息或发言人" style="width:220px" />
+      </div>
+      <p class="small muted" style="margin:-8px 0 14px">删除后会从所有在线的网页与地图上同时消失；终端里已经打印出的行无法撤回。</p>
+      <div id="chat-table">${skeleton(2)}</div>`;
+    const box = $("#chat-table", panel);
+    let q = "";
+    const reload = async () => {
+      try {
+        const { items } = await api.adminChat({ q, limit: 200 });
+        box.innerHTML = items.length
+          ? `<table class="admin-table">
+              <thead><tr><th>时间</th><th>发言人</th><th>内容</th><th>来源</th><th class="right">操作</th></tr></thead>
+              <tbody>${items
+                .map(
+                  (m) => `<tr>
+                    <td class="small muted" style="white-space:nowrap">${esc(fromNow(m.created_at))}</td>
+                    <td class="small" style="font-weight:600">${esc(m.display_name)}</td>
+                    <td class="admin-table__text" style="max-width:460px">${esc(m.body)}</td>
+                    <td><span class="tag ${m.source === "ssh" ? "tag--bamboo" : ""}">${esc(m.source)}</span></td>
+                    <td class="right admin-actions"><button class="btn btn--sm btn--danger" data-del="${m.id}">删除</button></td>
+                  </tr>`,
+                )
+                .join("")}</tbody></table>`
+          : '<div class="empty">没有消息。</div>';
+      } catch (err) {
+        box.innerHTML = `<div class="empty">${esc(errText(err))}</div>`;
+      }
+    };
+    box.addEventListener("click", async (evt) => {
+      const btn = evt.target.closest("[data-del]");
+      if (!btn || !confirm("删除这条消息？")) return;
+      try {
+        await api.deleteChat(Number(btn.dataset.del));
+        toast("已删除");
+        await reload();
+      } catch (err) {
+        toast(errText(err), "error");
+      }
+    });
+    let timer = null;
+    $("#chat-q", panel).addEventListener("input", (evt) => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        q = evt.target.value.trim();
+        reload();
+      }, 250);
+    });
+    await reload();
+  },
+
   // ── 产品动态 ──────────────────────────────────────────────────────────
   async updates(panel) {
     panel.innerHTML = `
       <div class="admin-toolbar">
         <h2>产品动态</h2>
-        <button class="btn btn--primary btn--sm" id="new-update">新建动态</button>
+        <button class="btn btn--primary btn--sm" id="new-update">＋ 新建动态</button>
       </div>
       <div id="updates-table">${skeleton(2)}</div>`;
 
@@ -192,9 +598,7 @@ const PANELS = {
                     <td class="small muted">${esc(fromNow(u.updated_at || u.created_at))}</td>
                     <td class="right admin-actions">
                       <button class="btn btn--sm" data-edit="${u.id}">编辑</button>
-                      <button class="btn btn--sm" data-toggle="${u.id}" data-status="${u.status}">
-                        ${u.status === "published" ? "下架" : "发布"}
-                      </button>
+                      <button class="btn btn--sm" data-toggle="${u.id}">${u.status === "published" ? "下架" : "发布"}</button>
                       <button class="btn btn--sm btn--danger" data-del="${u.id}">删除</button>
                     </td>
                   </tr>`,
@@ -248,192 +652,15 @@ const PANELS = {
     await reload();
   },
 
-  // ── 留言审核 ──────────────────────────────────────────────────────────
-  async wall(panel) {
-    panel.innerHTML = `
-      <div class="admin-toolbar">
-        <h2>留言审核</h2>
-        <div class="tabs" id="wall-filter" style="width:auto;margin:0">
-          <button data-filter="pending" aria-selected="true">待审</button>
-          <button data-filter="approved" aria-selected="false">已通过</button>
-          <button data-filter="hidden" aria-selected="false">已隐藏</button>
-        </div>
-      </div>
-      <div id="wall-rows">${skeleton(2)}</div>`;
-
-    const box = $("#wall-rows", panel);
-    let all = [];
-    let filter = "pending";
-
-    const paint = () => {
-      const items = all.filter((p) => p.status === filter);
-      box.innerHTML = items.length
-        ? `<table class="admin-table">
-            <thead><tr><th>内容</th><th>作者</th><th>类型</th><th>时间</th><th class="right">操作</th></tr></thead>
-            <tbody>
-              ${items
-                .map(
-                  (p) => `
-                <tr>
-                  <td style="max-width:420px">
-                    <div class="admin-table__text">${esc((p.text || "（无文字）").slice(0, 120))}</div>
-                    ${p.media_url ? `<a class="small" href="${esc(p.media_url)}" target="_blank" rel="noopener" style="color:var(--bamboo)">查看${p.kind === "video" ? "视频" : "语音"}</a>` : ""}
-                  </td>
-                  <td class="small">${esc(p.user_name || p.guest_name || "访客")}</td>
-                  <td><span class="tag">${p.kind === "text" ? "文字" : p.kind === "audio" ? "语音" : "视频"}</span></td>
-                  <td class="small muted">${esc(fromNow(p.created_at))}</td>
-                  <td class="right admin-actions">
-                    ${
-                      p.status !== "approved"
-                        ? `<button class="btn btn--sm" data-set="${p.id}" data-status="approved">通过</button>`
-                        : ""
-                    }
-                    ${
-                      p.status !== "hidden"
-                        ? `<button class="btn btn--sm" data-set="${p.id}" data-status="hidden">隐藏</button>`
-                        : ""
-                    }
-                    <button class="btn btn--sm btn--danger" data-del="${p.id}">删除</button>
-                  </td>
-                </tr>`,
-                )
-                .join("")}
-            </tbody>
-          </table>`
-        : `<div class="empty">${
-            filter === "pending" ? "没有待审留言，很好。" : "这里还没有内容。"
-          }</div>`;
-
-      box.querySelectorAll("[data-set]").forEach((btn) => {
-        btn.addEventListener("click", async () => {
-          try {
-            await api.moderateWall(Number(btn.dataset.set), btn.dataset.status);
-            toast(btn.dataset.status === "approved" ? "已通过，前台可见" : "已隐藏");
-            await reload();
-          } catch (err) {
-            toast(errText(err), "error");
-          }
-        });
-      });
-      box.querySelectorAll("[data-del]").forEach((btn) => {
-        btn.addEventListener("click", async () => {
-          if (!confirm("删除这条留言？媒体文件会保留在磁盘上。")) return;
-          try {
-            await api.deleteWall(Number(btn.dataset.del));
-            toast("已删除");
-            await reload();
-          } catch (err) {
-            toast(errText(err), "error");
-          }
-        });
-      });
-    };
-
-    const reload = async () => {
-      try {
-        const res = await api.wall({ limit: 200, include_pending: true });
-        all = res.items;
-        paint();
-      } catch (err) {
-        box.innerHTML = `<div class="empty">${esc(errText(err))}</div>`;
-      }
-    };
-
-    $("#wall-filter", panel).addEventListener("click", (evt) => {
-      const btn = evt.target.closest("[data-filter]");
-      if (!btn) return;
-      filter = btn.dataset.filter;
-      $("#wall-filter", panel)
-        .querySelectorAll("[data-filter]")
-        .forEach((b) => b.setAttribute("aria-selected", String(b.dataset.filter === filter)));
-      paint();
-    });
-
-    await reload();
-  },
-
-  // ── 论坛管理 ──────────────────────────────────────────────────────────
-  async forum(panel) {
-    panel.innerHTML = `
-      <div class="admin-toolbar"><h2>论坛管理</h2></div>
-      <div id="forum-table">${skeleton(2)}</div>`;
-    const box = $("#forum-table", panel);
-
-    const reload = async () => {
-      try {
-        const { items } = await api.threads({ limit: 100 });
-        box.innerHTML = items.length
-          ? `<table class="admin-table">
-              <thead><tr><th>主题</th><th>分类</th><th>回复</th><th>状态</th><th class="right">操作</th></tr></thead>
-              <tbody>
-                ${items
-                  .map(
-                    (t) => `
-                  <tr>
-                    <td><a class="admin-table__title" href="#/forum/t/${t.id}">${esc(t.title)}</a>
-                      <div class="small muted">${esc(t.author_name || "匿名")} · ${esc(fromNow(t.created_at))}</div>
-                    </td>
-                    <td class="small">${esc(t.category_name)}</td>
-                    <td class="mono">${t.reply_count}</td>
-                    <td>
-                      ${t.pinned ? '<span class="tag tag--bamboo">置顶</span>' : ""}
-                      ${t.locked ? '<span class="tag tag--clay">已锁定</span>' : ""}
-                    </td>
-                    <td class="right admin-actions">
-                      <button class="btn btn--sm" data-pin="${t.id}">${t.pinned ? "取消置顶" : "置顶"}</button>
-                      <button class="btn btn--sm" data-lock="${t.id}">${t.locked ? "解锁" : "锁定"}</button>
-                      <button class="btn btn--sm btn--danger" data-del="${t.id}">删除</button>
-                    </td>
-                  </tr>`,
-                  )
-                  .join("")}
-              </tbody>
-            </table>`
-          : '<div class="empty">还没有主题。</div>';
-
-        const hit = async (url, okMsg) => {
-          try {
-            await fetch(url, { method: "POST", credentials: "same-origin" });
-            toast(okMsg);
-            await reload();
-          } catch (err) {
-            toast(errText(err), "error");
-          }
-        };
-        box.querySelectorAll("[data-pin]").forEach((b) =>
-          b.addEventListener("click", () => hit(`/api/forum/threads/${b.dataset.pin}/pin`, "已更新置顶")),
-        );
-        box.querySelectorAll("[data-lock]").forEach((b) =>
-          b.addEventListener("click", () => hit(`/api/forum/threads/${b.dataset.lock}/lock`, "已更新锁定")),
-        );
-        box.querySelectorAll("[data-del]").forEach((b) =>
-          b.addEventListener("click", async () => {
-            if (!confirm("删除主题会连同全部回复一起删除，确定？")) return;
-            try {
-              await api.deleteThread(Number(b.dataset.del));
-              toast("已删除");
-              await reload();
-            } catch (err) {
-              toast(errText(err), "error");
-            }
-          }),
-        );
-      } catch (err) {
-        box.innerHTML = `<div class="empty">${esc(errText(err))}</div>`;
-      }
-    };
-    await reload();
-  },
-
   // ── 广播与通道 ────────────────────────────────────────────────────────
   async broadcast(panel) {
     panel.innerHTML = `
       <div class="admin-toolbar">
         <h2>广播与通道</h2>
-        <button class="btn btn--sm" id="new-channel">新增通道</button>
+        <button class="btn btn--sm" id="new-channel">＋ 新增通道</button>
       </div>
       <div id="channels">${skeleton(2)}</div>
-      <div class="section-title"><h2>投递记录</h2></div>
+      <div class="section-title" style="margin-top:28px"><h2>投递记录</h2></div>
       <div id="bc-history">${skeleton(2)}</div>`;
 
     const reloadChannels = async () => {
@@ -454,7 +681,7 @@ const PANELS = {
                   ${c.enabled ? '<span class="tag tag--bamboo">启用</span>' : '<span class="tag">停用</span>'}
                   ${c.kind !== "inapp" && !c.configured ? '<span class="tag tag--clay">未配置</span>' : ""}
                 </td>
-                <td class="small muted mono" style="max-width:280px;overflow:hidden;text-overflow:ellipsis">
+                <td class="small muted mono" style="max-width:260px;overflow:hidden;text-overflow:ellipsis">
                   ${esc(JSON.stringify(c.config || {}))}
                 </td>
                 <td class="right admin-actions">
@@ -481,9 +708,7 @@ const PANELS = {
             try {
               const res = await api.testChannel(btn.dataset.test);
               toast(
-                res.status === "sent"
-                  ? `测试成功：${res.detail || "已送达"}`
-                  : `未发送：${res.detail || res.status}`,
+                res.status === "sent" ? `测试成功：${res.detail || "已送达"}` : `未发送：${res.detail || res.status}`,
                 res.status === "sent" ? "info" : "error",
               );
             } catch (err) {
@@ -536,66 +761,378 @@ const PANELS = {
     await Promise.all([reloadChannels(), reloadHistory()]);
   },
 
-  // ── 成员 ──────────────────────────────────────────────────────────────
+  // ── 成员与权限 ────────────────────────────────────────────────────────
   async members(panel, ctx) {
-    panel.innerHTML = `<div class="admin-toolbar"><h2>成员</h2></div><div id="members-table">${skeleton(2)}</div>`;
+    const manage = can(ctx.user, "members.manage");
+    panel.innerHTML = `
+      <div class="admin-toolbar">
+        <h2>成员与权限</h2>
+        <div class="admin-toolbar__group">
+          <input class="input input--sm" id="m-q" placeholder="搜索用户名 / 显示名 / 邮箱" style="width:210px" />
+          <select class="select select--sm" id="m-role" style="width:auto">
+            <option value="">全部角色</option>
+            ${Object.entries(ROLE_LABEL).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}
+          </select>
+          <select class="select select--sm" id="m-status" style="width:auto">
+            <option value="">全部状态</option>
+            ${Object.entries(ACCOUNT_LABEL).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}
+          </select>
+          ${manage ? '<button class="btn btn--primary btn--sm" id="m-new">＋ 新建成员</button>' : ""}
+        </div>
+      </div>
+      <div id="members-table">${skeleton(2)}</div>`;
     const box = $("#members-table", panel);
-    try {
-      const { items } = await api.adminMembers();
-      box.innerHTML = `<table class="admin-table">
-        <thead><tr><th>成员</th><th>用户名</th><th>角色</th><th>最近活跃</th><th class="right">操作</th></tr></thead>
-        <tbody>
-          ${items
-            .map(
-              (m) => `
-            <tr>
-              <td><div class="admin-table__title">${esc(m.display_name)}</div>
-                  <div class="small muted mono">#${m.id}</div></td>
-              <td class="mono small">${esc(m.username)}</td>
-              <td><span class="tag ${m.role === "admin" ? "tag--bamboo" : ""}">${m.role === "admin" ? "管理员" : "成员"}</span></td>
-              <td class="small muted">${m.last_seen_at ? esc(fromNow(m.last_seen_at)) : "—"}</td>
-              <td class="right admin-actions">
-                <button class="btn btn--sm" data-role="${m.id}" data-current="${m.role}">
-                  ${m.role === "admin" ? "降为成员" : "设为管理员"}
-                </button>
-                ${m.id === ctx.user.id ? "" : `<button class="btn btn--sm btn--danger" data-del="${m.id}">移除</button>`}
-              </td>
-            </tr>`,
-            )
-            .join("")}
-        </tbody></table>`;
+    const filters = { q: "", role: "", status: "" };
+    let items = [];
 
-      box.querySelectorAll("[data-role]").forEach((btn) => {
-        btn.addEventListener("click", async () => {
-          const next = btn.dataset.current === "admin" ? "member" : "admin";
-          try {
-            await api.setMemberRole(Number(btn.dataset.role), next);
-            toast("角色已更新");
-            await PANELS.members(panel, ctx);
-          } catch (err) {
-            toast(errText(err), "error");
-          }
-        });
-      });
-      box.querySelectorAll("[data-del]").forEach((btn) => {
-        btn.addEventListener("click", async () => {
-          if (!confirm("移除该成员？其发布的主题与留言会保留。")) return;
-          try {
-            await api.deleteMember(Number(btn.dataset.del));
-            toast("已移除");
-            await PANELS.members(panel, ctx);
-          } catch (err) {
-            toast(errText(err), "error");
-          }
-        });
-      });
+    const reload = async () => {
+      try {
+        items = (await api.adminMembers(filters)).items;
+        box.innerHTML = items.length
+          ? `<table class="admin-table">
+          <thead><tr><th>成员</th><th>角色</th><th>状态</th><th>位置 / 登录地址</th><th>贡献</th><th>最近活跃</th><th class="right">${manage ? "操作" : ""}</th></tr></thead>
+          <tbody>
+            ${items
+              .map((m) => {
+                const self = m.id === ctx.user.id;
+                const lock = !manage || self;
+                return `
+            <tr>
+              <td><div style="display:flex;gap:10px;align-items:center">${avatar(m.display_name, m.avatar_hue, 30)}
+                  <div><div class="admin-table__title" style="white-space:nowrap">${esc(m.display_name)}${self ? ' <span class="tag tag--sky">我</span>' : ""}</div>
+                  <div class="small muted mono">@${esc(m.username)}${m.email ? ` · ${esc(m.email)}` : ""}</div></div></div></td>
+              <td><select class="select select--sm" data-role="${m.id}" ${lock ? "disabled" : ""}>
+                ${Object.entries(ROLE_LABEL).map(([k, v]) => `<option value="${k}" ${m.role === k ? "selected" : ""}>${v}</option>`).join("")}
+              </select></td>
+              <td><select class="select select--sm" data-status="${m.id}" ${lock ? "disabled" : ""}>
+                ${Object.entries(ACCOUNT_LABEL).map(([k, v]) => `<option value="${k}" ${m.status === k ? "selected" : ""}>${v}</option>`).join("")}
+              </select></td>
+              <td class="small">${m.geo_city ? `📍 ${esc(m.geo_city)}${m.geo_source === "manual" ? ' <span class="tag">手工</span>' : ""}` : '<span class="muted">未定位</span>'}
+                <div class="small muted mono">${esc(m.last_ip || "—")}</div></td>
+              <td class="small muted" style="white-space:nowrap">☁ ${m.wall_count} · ✎ ${m.forum_count} · ✉ ${m.chat_count}</td>
+              <td class="small muted">${m.last_seen_at ? esc(fromNow(m.last_seen_at)) : "—"}</td>
+              <td class="right admin-actions">${
+                manage
+                  ? `<button class="btn btn--sm" data-geo="${m.id}">位置</button>
+                     <button class="btn btn--sm" data-reset="${m.id}">重置口令</button>
+                     ${self ? "" : `<button class="btn btn--sm btn--danger" data-del="${m.id}">移除</button>`}`
+                  : ""
+              }</td>
+            </tr>`;
+              })
+              .join("")}
+          </tbody></table>`
+          : '<div class="empty">没有符合条件的成员。</div>';
+      } catch (err) {
+        box.innerHTML = `<div class="empty">${esc(errText(err))}</div>`;
+      }
+    };
+
+    const patch = async (id, payload, okMsg, select) => {
+      try {
+        await api.patchMember(id, payload);
+        toast(okMsg);
+      } catch (err) {
+        toast(errText(err), "error");
+      }
+      if (select) await reload();
+    };
+
+    box.addEventListener("change", (evt) => {
+      const role = evt.target.closest("[data-role]");
+      if (role) return patch(Number(role.dataset.role), { role: role.value }, `角色已改为${ROLE_LABEL[role.value]}`, role);
+      const status = evt.target.closest("[data-status]");
+      if (status) {
+        const next = status.value;
+        if (next === "banned" && !confirm("停用后该成员会被立即登出，且不能再登录（网页与 SSH）。确定？")) {
+          reload();
+          return;
+        }
+        patch(Number(status.dataset.status), { status: next }, `状态已改为${ACCOUNT_LABEL[next]}`, status);
+      }
+    });
+    box.addEventListener("click", async (evt) => {
+      const reset = evt.target.closest("[data-reset]");
+      const del = evt.target.closest("[data-del]");
+      const geoBtn = evt.target.closest("[data-geo]");
+      if (reset) {
+        if (!confirm("生成一个临时口令？该成员所有设备会被登出。")) return;
+        try {
+          const res = await api.resetPassword(Number(reset.dataset.reset));
+          openModal(`<h2>临时口令</h2>
+            <p class="modal__sub">只显示这一次。请通过可信渠道转交，并提醒对方登录后立即修改。</p>
+            <div class="code-block" style="font-size:16px;text-align:center;letter-spacing:.06em">${esc(res.password)}</div>`);
+        } catch (err) {
+          toast(errText(err), "error");
+        }
+      } else if (del) {
+        if (!confirm("移除该成员？其发布的主题与留言会保留。")) return;
+        try {
+          await api.deleteMember(Number(del.dataset.del));
+          toast("已移除");
+          await reload();
+        } catch (err) {
+          toast(errText(err), "error");
+        }
+      } else if (geoBtn) {
+        openGeoEditor(items.find((m) => m.id === Number(geoBtn.dataset.geo)), reload);
+      }
+    });
+
+    let timer = null;
+    $("#m-q", panel).addEventListener("input", (evt) => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        filters.q = evt.target.value.trim();
+        reload();
+      }, 250);
+    });
+    $("#m-role", panel).addEventListener("change", (evt) => { filters.role = evt.target.value; reload(); });
+    $("#m-status", panel).addEventListener("change", (evt) => { filters.status = evt.target.value; reload(); });
+    $("#m-new", panel)?.addEventListener("click", () => openMemberCreator(reload));
+    await reload();
+  },
+
+  // ── 站点设置 ──────────────────────────────────────────────────────────
+  async settings(panel, ctx) {
+    const editable = can(ctx.user, "settings.manage");
+    panel.innerHTML = `
+      <div class="admin-toolbar"><h2>站点设置</h2>${editable ? "" : '<span class="tag">只读</span>'}</div>
+      <div id="settings-list">${skeleton(2)}</div>
+      <div class="section-title" style="margin-top:30px"><h2>角色与权限</h2><span>由服务端定义，这里只做展示</span></div>
+      <div id="perm-matrix">${skeleton(1)}</div>`;
+    const list = $("#settings-list", panel);
+
+    const paint = (items) => {
+      list.innerHTML = items
+        .map(
+          (s) => `
+        <div class="setting-row">
+          <div class="setting-row__info">
+            <div class="setting-row__label">${esc(s.label)} ${s.overridden ? '<span class="tag tag--sky">已在管理台修改</span>' : '<span class="tag">环境变量默认</span>'}</div>
+            <div class="small muted">${esc(s.hint)}</div>
+          </div>
+          <button class="switch" role="switch" aria-checked="${s.value}" data-setting="${esc(s.key)}" ${editable ? "" : "disabled"}
+                  aria-label="${esc(s.label)}"></button>
+        </div>`,
+        )
+        .join("");
+    };
+    try {
+      paint((await api.adminSettings()).items);
     } catch (err) {
-      box.innerHTML = `<div class="empty">${esc(errText(err))}</div>`;
+      list.innerHTML = `<div class="empty">${esc(errText(err))}</div>`;
     }
+    list.addEventListener("click", async (evt) => {
+      const sw = evt.target.closest("[data-setting]");
+      if (!sw || sw.disabled) return;
+      const next = sw.getAttribute("aria-checked") !== "true";
+      try {
+        const res = await api.saveSettings({ [sw.dataset.setting]: next });
+        paint(res.items);
+        toast("设置已保存，立即生效");
+      } catch (err) {
+        toast(errText(err), "error");
+      }
+    });
+
+    try {
+      const { roles, permissions } = await api.adminRoles();
+      $("#perm-matrix", panel).innerHTML = `<table class="admin-table perm-matrix">
+        <thead><tr><th>权限</th>${roles.map((r) => `<th>${esc(r.label)}</th>`).join("")}</tr></thead>
+        <tbody>${Object.entries(permissions)
+          .map(
+            ([key, label]) => `<tr><td><div class="admin-table__title">${esc(label)}</div><div class="small muted mono">${esc(key)}</div></td>
+              ${roles.map((r) => (r.permissions.includes(key) ? '<td class="perm-yes">✓</td>' : '<td class="perm-no">—</td>')).join("")}</tr>`,
+          )
+          .join("")}</tbody></table>`;
+    } catch (err) {
+      $("#perm-matrix", panel).innerHTML = `<div class="empty">${esc(errText(err))}</div>`;
+    }
+  },
+
+  // ── 操作日志 ──────────────────────────────────────────────────────────
+  async audit(panel) {
+    panel.innerHTML = `
+      <div class="admin-toolbar">
+        <h2>操作日志</h2>
+        <select class="select select--sm" id="audit-filter" style="width:auto">
+          <option value="">全部操作</option>
+          <option value="wall.">留言审核</option>
+          <option value="forum.">论坛</option>
+          <option value="chat.">聊天</option>
+          <option value="member.">成员</option>
+          <option value="update.">产品动态</option>
+          <option value="settings.">设置</option>
+        </select>
+      </div>
+      <div id="audit-table">${skeleton(2)}</div>`;
+    const box = $("#audit-table", panel);
+    const reload = async (action = "") => {
+      try {
+        const { items } = await api.audit({ action, limit: 300 });
+        box.innerHTML = items.length
+          ? `<table class="admin-table">
+              <thead><tr><th>时间</th><th>操作人</th><th>动作</th><th>对象</th><th>说明</th></tr></thead>
+              <tbody>${items
+                .map(
+                  (a) => `<tr>
+                    <td class="small muted" style="white-space:nowrap" title="${esc(a.created_at)}">${esc(fromNow(a.created_at))}</td>
+                    <td class="small" style="font-weight:600">${esc(a.actor_name)}</td>
+                    <td><span class="audit-row__action">${esc(a.action)}</span></td>
+                    <td class="small mono muted">${esc(a.target || "—")}</td>
+                    <td class="small admin-table__text" style="max-width:360px">${esc(a.detail || "")}</td>
+                  </tr>`,
+                )
+                .join("")}</tbody></table>`
+          : '<div class="empty">还没有操作记录。</div>';
+      } catch (err) {
+        box.innerHTML = `<div class="empty">${esc(errText(err))}</div>`;
+      }
+    };
+    $("#audit-filter", panel).addEventListener("change", (evt) => reload(evt.target.value));
+    await reload();
   },
 };
 
 // ── 编辑器 ──────────────────────────────────────────────────────────────
+function modalFoot(saveId, label = "保存") {
+  return `<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:20px">
+       <button class="btn" data-close>取消</button>
+       <button class="btn btn--primary" id="${saveId}">${label}</button>
+     </div>`;
+}
+
+function bindClose(view) {
+  view.querySelector("[data-close]").onclick = () => closeModal();
+}
+
+function openMemberCreator(onSaved) {
+  openModal(
+    `<h2>新建成员</h2>
+     <p class="modal__sub">关闭公开注册时，这是开通账号的唯一入口。</p>
+     <div style="display:flex;flex-direction:column;gap:12px">
+       <div class="form-row">
+         <div class="field"><label for="n-user">用户名</label><input class="input" id="n-user" autocomplete="off" /></div>
+         <div class="field"><label for="n-name">显示名</label><input class="input" id="n-name" /></div>
+       </div>
+       <div class="form-row">
+         <div class="field"><label for="n-pass">初始口令（至少 8 位）</label><input class="input" id="n-pass" type="text" autocomplete="off" /></div>
+         <div class="field"><label for="n-role">角色</label>
+           <select class="select" id="n-role">${Object.entries(ROLE_LABEL).reverse().map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></div>
+       </div>
+       <div class="field"><label for="n-email">邮箱（可选）</label><input class="input" id="n-email" type="email" /></div>
+     </div>
+     ${modalFoot("n-save", "创建")}`,
+    {
+      onMount(view) {
+        bindClose(view);
+        view.querySelector("#n-save").addEventListener("click", async () => {
+          const payload = {
+            username: val(view, "#n-user"),
+            display_name: val(view, "#n-name"),
+            password: view.querySelector("#n-pass").value,
+            role: val(view, "#n-role"),
+            email: val(view, "#n-email") || null,
+          };
+          if (!payload.username || !payload.display_name) return toast("请填写用户名与显示名", "error");
+          try {
+            await api.createMember(payload);
+            closeModal();
+            toast("成员已创建");
+            onSaved?.();
+          } catch (err) {
+            toast(errText(err), "error");
+          }
+        });
+      },
+    },
+  );
+}
+
+function openGeoEditor(member, onSaved) {
+  openModal(
+    `<h2>校正地图位置</h2>
+     <p class="modal__sub">用于走 VPN 或在外地的同事。手工位置不会被之后的登录覆盖；清空则恢复按登录地址自动定位。坐标会粗化到 0.1°。</p>
+     <div style="display:flex;flex-direction:column;gap:12px">
+       <div class="field"><label for="g-city">城市名</label><input class="input" id="g-city" value="${esc(member?.geo_city || "")}" placeholder="例如：新加坡" /></div>
+       <div class="form-row">
+         <div class="field"><label for="g-lat">纬度</label><input class="input" id="g-lat" inputmode="decimal" value="${member?.geo_lat ?? ""}" placeholder="1.3" /></div>
+         <div class="field"><label for="g-lon">经度</label><input class="input" id="g-lon" inputmode="decimal" value="${member?.geo_lon ?? ""}" placeholder="103.8" /></div>
+       </div>
+     </div>
+     <div style="display:flex;justify-content:space-between;gap:8px;margin-top:20px">
+       <button class="btn btn--ghost" id="g-clear">清除手工位置</button>
+       <span style="display:flex;gap:8px"><button class="btn" data-close>取消</button><button class="btn btn--primary" id="g-save">保存</button></span>
+     </div>`,
+    {
+      onMount(view) {
+        bindClose(view);
+        const save = async (payload) => {
+          try {
+            await api.setMemberGeo(member.id, payload);
+            closeModal();
+            toast("位置已更新");
+            onSaved?.();
+          } catch (err) {
+            toast(errText(err), "error");
+          }
+        };
+        view.querySelector("#g-clear").onclick = () => save({ lat: null, lon: null, city: null });
+        view.querySelector("#g-save").onclick = () => {
+          const lat = Number(val(view, "#g-lat"));
+          const lon = Number(val(view, "#g-lon"));
+          if (!Number.isFinite(lat) || !Number.isFinite(lon) || val(view, "#g-lat") === "" || val(view, "#g-lon") === "") {
+            return toast("请填写有效的经纬度", "error");
+          }
+          save({ lat, lon, city: val(view, "#g-city") || null });
+        };
+      },
+    },
+  );
+}
+
+function openCategoryEditor(cat, onSaved) {
+  const editing = Boolean(cat);
+  openModal(
+    `<h2>${editing ? "编辑分类" : "新建分类"}</h2>
+     <p class="modal__sub">标识用于链接（#/forum/c/标识），只能用小写字母、数字、- 与 _。</p>
+     <div style="display:flex;flex-direction:column;gap:12px">
+       <div class="form-row">
+         <div class="field"><label for="c-name">名称</label><input class="input" id="c-name" maxlength="40" value="${esc(cat?.name || "")}" /></div>
+         <div class="field"><label for="c-slug">标识</label><input class="input mono" id="c-slug" maxlength="40" value="${esc(cat?.slug || "")}" placeholder="ops" /></div>
+         <div class="field" style="max-width:110px;min-width:90px"><label for="c-sort">排序</label><input class="input" id="c-sort" type="number" value="${cat?.sort ?? 0}" /></div>
+       </div>
+       <div class="field"><label for="c-desc">说明</label><input class="input" id="c-desc" maxlength="200" value="${esc(cat?.description || "")}" /></div>
+     </div>
+     ${modalFoot("c-save")}`,
+    {
+      onMount(view) {
+        bindClose(view);
+        view.querySelector("#c-save").addEventListener("click", async () => {
+          const payload = {
+            name: val(view, "#c-name"),
+            slug: val(view, "#c-slug"),
+            sort: Number(val(view, "#c-sort") || 0),
+            description: val(view, "#c-desc") || null,
+          };
+          if (!payload.name) return toast("请填写名称", "error");
+          if (!/^[a-z0-9][a-z0-9_-]{0,39}$/.test(payload.slug)) return toast("标识格式不正确", "error");
+          try {
+            if (editing) await api.updateCategory(cat.id, payload);
+            else await api.createCategory(payload);
+            closeModal();
+            toast("已保存");
+            onSaved?.();
+          } catch (err) {
+            toast(errText(err), "error");
+          }
+        });
+      },
+    },
+  );
+}
+
 function openUpdateEditor(item, onSaved) {
   const editing = Boolean(item);
   openModal(
@@ -620,14 +1157,11 @@ function openUpdateEditor(item, onSaved) {
            <option value="published" ${item?.status === "published" ? "selected" : ""}>发布</option>
          </select></div>
      </div>
-     <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:18px">
-       <button class="btn" data-close>取消</button>
-       <button class="btn btn--primary" id="u-save">${editing ? "保存" : "创建"}</button>
-     </div>`,
+     ${modalFoot("u-save", editing ? "保存" : "创建")}`,
     {
       wide: true,
       onMount(view) {
-        view.querySelector("[data-close]").onclick = () => view.querySelector(".modal__close").click();
+        bindClose(view);
         view.querySelector("#u-save").addEventListener("click", async () => {
           const payload = {
             title: val(view, "#u-title"),
@@ -644,7 +1178,7 @@ function openUpdateEditor(item, onSaved) {
           try {
             if (editing) await api.patchUpdate(item.id, payload);
             else await api.createUpdate(payload);
-            view.querySelector(".modal__close").click();
+            closeModal();
             toast(editing ? "已保存" : "已创建");
             onSaved?.();
           } catch (err) {
@@ -668,26 +1202,26 @@ function openChannelEditor(channel, onSaved) {
      <p class="modal__sub">凭证只保存在服务端数据库，前台成员看不到。</p>
      <div style="display:flex;flex-direction:column;gap:12px">
        <div class="form-row">
-         <div class="field"><label for="c-key">标识（小写字母开头）</label>
-           <input class="input" id="c-key" value="${esc(channel?.key || "")}" ${editing ? "readonly" : ""} placeholder="wecom" /></div>
-         <div class="field"><label for="c-name">显示名</label>
-           <input class="input" id="c-name" value="${esc(channel?.name || "")}" placeholder="企业微信" /></div>
+         <div class="field"><label for="ch-key">标识（小写字母开头）</label>
+           <input class="input" id="ch-key" value="${esc(channel?.key || "")}" ${editing ? "readonly" : ""} placeholder="wecom" /></div>
+         <div class="field"><label for="ch-name">显示名</label>
+           <input class="input" id="ch-name" value="${esc(channel?.name || "")}" placeholder="企业微信" /></div>
        </div>
        <div class="form-row">
-         <div class="field"><label for="c-kind">类型</label>
-           <select class="select" id="c-kind" ${editing ? "disabled" : ""}>
+         <div class="field"><label for="ch-kind">类型</label>
+           <select class="select" id="ch-kind" ${editing ? "disabled" : ""}>
              <option value="im" ${channel?.kind === "im" ? "selected" : ""}>IM / Webhook</option>
              <option value="sms" ${channel?.kind === "sms" ? "selected" : ""}>短信</option>
            </select></div>
-         <div class="field"><label for="c-enabled">状态</label>
-           <select class="select" id="c-enabled">
+         <div class="field"><label for="ch-enabled">状态</label>
+           <select class="select" id="ch-enabled">
              <option value="1" ${channel?.enabled !== false ? "selected" : ""}>启用</option>
              <option value="0" ${channel?.enabled === false ? "selected" : ""}>停用</option>
            </select></div>
        </div>
        <div class="field">
-         <label for="c-config">配置 JSON</label>
-         <textarea class="textarea mono" id="c-config" style="min-height:150px">${esc(
+         <label for="ch-config">配置 JSON</label>
+         <textarea class="textarea mono" id="ch-config" style="min-height:150px">${esc(
            channel ? JSON.stringify(channel.config || {}, null, 2) : templates.generic,
          )}</textarea>
          <span class="field__hint">
@@ -698,33 +1232,30 @@ function openChannelEditor(channel, onSaved) {
          </span>
        </div>
      </div>
-     <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:18px">
-       <button class="btn" data-close>取消</button>
-       <button class="btn btn--primary" id="c-save">保存</button>
-     </div>`,
+     ${modalFoot("ch-save")}`,
     {
       wide: true,
       onMount(view) {
-        view.querySelector("[data-close]").onclick = () => view.querySelector(".modal__close").click();
+        bindClose(view);
         view.querySelectorAll("[data-tpl]").forEach((link) => {
           link.addEventListener("click", (evt) => {
             evt.preventDefault();
-            view.querySelector("#c-config").value = templates[link.dataset.tpl];
+            view.querySelector("#ch-config").value = templates[link.dataset.tpl];
           });
         });
-        view.querySelector("#c-save").addEventListener("click", async () => {
+        view.querySelector("#ch-save").addEventListener("click", async () => {
           let config;
           try {
-            config = JSON.parse(view.querySelector("#c-config").value || "{}");
+            config = JSON.parse(view.querySelector("#ch-config").value || "{}");
           } catch {
             return toast("配置不是合法 JSON", "error");
           }
           const payload = {
-            key: val(view, "#c-key"),
-            name: val(view, "#c-name"),
-            kind: val(view, "#c-kind") || channel?.kind || "im",
+            key: val(view, "#ch-key"),
+            name: val(view, "#ch-name"),
+            kind: val(view, "#ch-kind") || channel?.kind || "im",
             config,
-            enabled: val(view, "#c-enabled") === "1",
+            enabled: val(view, "#ch-enabled") === "1",
           };
           if (!/^[a-z][a-z0-9_-]{1,31}$/.test(payload.key)) {
             return toast("标识需以小写字母开头，2–32 位", "error");
@@ -732,7 +1263,7 @@ function openChannelEditor(channel, onSaved) {
           if (!payload.name) return toast("请填写显示名", "error");
           try {
             await api.upsertChannel(payload);
-            view.querySelector(".modal__close").click();
+            closeModal();
             toast("已保存");
             onSaved?.();
           } catch (err) {
