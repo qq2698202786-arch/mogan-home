@@ -1,0 +1,12 @@
+# 运行时依赖。版本下限对应实际验证过的版本，不锁死上限，
+# 便于安全更新；升级前请跑一遍 pytest。
+fastapi>=0.141
+uvicorn[standard]>=0.53
+python-multipart>=0.0.20
+asyncssh>=2.20
+# httpx 用于广播投递（Webhook / 短信网关）
+httpx>=0.28
+
+# 开发 / 测试
+pytest>=8.0
+pytest-asyncio>=0.24

@@ -1,0 +1,160 @@
+-- 莫干地球之家 · 数据库结构（唯一事实来源）
+--
+-- 设计约定：
+--   1. 全表使用 TEXT 存 ISO-8601 时间（UTC）。SQLite 没有时区类型，
+--      统一 UTC 字符串可以避免"本地时间 vs 服务器时间"的经典事故。
+--   2. 结构化字段（tags / channels / config）存 JSON 文本，读写经由
+--      db.py 的 json 辅助函数。MySQL/Postgres 迁移时改为 jsonb 即可。
+--   3. 所有外键显式声明，SQLite 需 PRAGMA foreign_keys=ON 才生效（见 db.py）。
+--   4. 不使用 AUTOINCREMENT 之外的特性，便于后续换库。
+
+PRAGMA foreign_keys = ON;
+
+-- ── 成员与登录 ───────────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS users (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    username      TEXT    NOT NULL UNIQUE,
+    display_name  TEXT    NOT NULL,
+    email         TEXT,
+    password_hash TEXT    NOT NULL,
+    role          TEXT    NOT NULL DEFAULT 'member',   -- member | admin
+    avatar_hue    INTEGER NOT NULL DEFAULT 0,
+    bio           TEXT,
+    created_at    TEXT    NOT NULL,
+    last_seen_at  TEXT
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+    token_hash TEXT    PRIMARY KEY,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TEXT    NOT NULL,
+    expires_at TEXT    NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+
+-- ── 产品动态 ─────────────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS updates (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    slug         TEXT    NOT NULL UNIQUE,
+    version      TEXT,
+    title        TEXT    NOT NULL,
+    summary      TEXT    NOT NULL,
+    body         TEXT    NOT NULL,
+    tags         TEXT    NOT NULL DEFAULT '[]',
+    status       TEXT    NOT NULL DEFAULT 'draft',     -- draft | published
+    published_at TEXT,
+    author_id    INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at   TEXT    NOT NULL,
+    updated_at   TEXT    NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_updates_status ON updates(status, published_at DESC);
+
+-- ── 留言墙 ───────────────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS wall_posts (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    author_id     INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    guest_name    TEXT,                                -- 允许访客/外部伙伴留言
+    kind          TEXT    NOT NULL DEFAULT 'text',     -- text | audio | video
+    text          TEXT,
+    media_path    TEXT,                                -- 相对 data/media 的文件名
+    media_mime    TEXT,
+    media_bytes   INTEGER,
+    media_seconds REAL,
+    mood          TEXT,
+    status        TEXT    NOT NULL DEFAULT 'pending',  -- pending | approved | hidden
+    likes         INTEGER NOT NULL DEFAULT 0,
+    created_at    TEXT    NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_wall_status ON wall_posts(status, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS wall_likes (
+    post_id    INTEGER NOT NULL REFERENCES wall_posts(id) ON DELETE CASCADE,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TEXT    NOT NULL,
+    PRIMARY KEY (post_id, user_id)
+);
+
+-- ── 技术论坛 ─────────────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS forum_categories (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    slug        TEXT    NOT NULL UNIQUE,
+    name        TEXT    NOT NULL,
+    description TEXT,
+    sort        INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS forum_threads (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    category_id   INTEGER NOT NULL REFERENCES forum_categories(id) ON DELETE CASCADE,
+    author_id     INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    title         TEXT    NOT NULL,
+    body          TEXT    NOT NULL,
+    pinned        INTEGER NOT NULL DEFAULT 0,
+    locked        INTEGER NOT NULL DEFAULT 0,
+    views         INTEGER NOT NULL DEFAULT 0,
+    reply_count   INTEGER NOT NULL DEFAULT 0,
+    last_reply_at TEXT,
+    created_at    TEXT    NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_threads_cat ON forum_threads(category_id, pinned DESC, last_reply_at DESC);
+
+CREATE TABLE IF NOT EXISTS forum_replies (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    thread_id  INTEGER NOT NULL REFERENCES forum_threads(id) ON DELETE CASCADE,
+    author_id  INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    body       TEXT    NOT NULL,
+    created_at TEXT    NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_replies_thread ON forum_replies(thread_id, created_at);
+
+-- ── 聊天室（Web 与 SSH 共用同一条消息流）────────────────────────────────
+CREATE TABLE IF NOT EXISTS chat_messages (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    room         TEXT    NOT NULL DEFAULT 'lobby',
+    author_id    INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    display_name TEXT    NOT NULL,
+    body         TEXT    NOT NULL,
+    source       TEXT    NOT NULL DEFAULT 'web',       -- web | ssh
+    created_at   TEXT    NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_chat_room ON chat_messages(room, id DESC);
+
+-- ── 广播系统 ─────────────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS broadcast_channels (
+    id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    key     TEXT    NOT NULL UNIQUE,                   -- inapp | webhook | sms
+    name    TEXT    NOT NULL,
+    kind    TEXT    NOT NULL,                          -- inapp | im | sms
+    config  TEXT    NOT NULL DEFAULT '{}',
+    enabled INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS broadcast_messages (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    author_id  INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    title      TEXT    NOT NULL,
+    body       TEXT    NOT NULL,
+    level      TEXT    NOT NULL DEFAULT 'info',        -- info | important | urgent
+    channels   TEXT    NOT NULL DEFAULT '["inapp"]',
+    status     TEXT    NOT NULL DEFAULT 'draft',       -- draft | sent | partial | failed
+    created_at TEXT    NOT NULL,
+    sent_at    TEXT
+);
+
+CREATE TABLE IF NOT EXISTS broadcast_deliveries (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    message_id INTEGER NOT NULL REFERENCES broadcast_messages(id) ON DELETE CASCADE,
+    channel_key TEXT   NOT NULL,
+    status     TEXT    NOT NULL,                       -- sent | failed | skipped
+    detail     TEXT,
+    created_at TEXT    NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS broadcast_subscriptions (
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    channel_key TEXT   NOT NULL,
+    target     TEXT,                                   -- 手机号 / webhook / IM 账号
+    verified   INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT    NOT NULL,
+    PRIMARY KEY (user_id, channel_key)
+);

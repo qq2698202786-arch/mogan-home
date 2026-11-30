@@ -1,0 +1,336 @@
+"""SSH 终端聊天室。
+
+设计：
+    ssh -p 2222 <用户名>@<主机>
+
+用门户的**同一套账号口令**认证（不另建一套用户体系）。连上后进入行编辑器，
+输入的文字经 chat.post_message 落库并广播——和网页聊天室是同一个房间，
+只是终端不同。
+
+为什么自己实现行编辑而不是用 readline：
+  SSH 连上来时客户端已把终端设为 raw 模式，服务端拿到的就是逐字节流。
+  自带的行编辑（退格、Ctrl-U、Ctrl-D）不复杂，而且可以精确控制回显，
+  避免"字符打两遍"这种经典问题。
+
+安全：
+  · 只走密码认证，公钥认证未启用（避免用户上传任意公钥）；
+  · 用户名不存在时同样走一次口令校验，减少时序差异带来的账号枚举；
+  · 限流：同一连接每秒最多 5 条，防止刷屏拖垮广播总线。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+import time
+from typing import Any
+
+import asyncssh
+
+from ..config import settings
+from ..db import get_db, query_one
+from ..security import verify_password
+from . import chat
+
+logger = logging.getLogger(__name__)
+
+BANNER = r"""
+  __  __  ___   ___   _   _   _
+ |  \/  |/ _ \ / __| /_\ | \ | |
+ | |\/| | (_) | (_ |/ _ \|  \| |
+ |_|  |_|\___/ \___/_/ \_\_| \_|   莫干地球之家 · 终端聊天室
+"""
+
+HELP = """可用命令：
+  /help            显示本帮助
+  /who             查看最近发言的人
+  /history [n]     显示最近 n 条消息（默认 20）
+  /quit 或 Ctrl-D  离开
+其余输入直接作为消息发送，回车发出。"""
+
+RESET = "\x1b[0m"
+DIM = "\x1b[2m"
+GREEN = "\x1b[32m"
+CYAN = "\x1b[36m"
+YELLOW = "\x1b[33m"
+CLEAR_LINE = "\r\x1b[2K"
+
+
+class SSHServer(asyncssh.SSHServer):
+    """认证：用户名 + 门户口令。"""
+
+    def begin_auth(self, username: str) -> bool:
+        self._username = username
+        return True
+
+    def password_auth_supported(self) -> bool:
+        return True
+
+    def validate_password(self, username: str, password: str) -> bool:
+        user = _lookup_user(username)
+        if user is None:
+            # 走一次等价耗时的哈希校验，避免"用户不存在时立刻返回"的时序特征
+            verify_password(password, "pbkdf2_sha256$240000$AAAAAAAAAAAAAAAAAAAAAA==$AAAA")
+            return False
+        return verify_password(password, user["password_hash"])
+
+
+def _lookup_user(username: str) -> dict[str, Any] | None:
+    with get_db() as conn:
+        return query_one(
+            conn,
+            "SELECT id, username, display_name, password_hash FROM users WHERE username = ?",
+            (username,),
+        )
+
+
+class ChatSession:
+    """单个 SSH 连接的状态与 IO。"""
+
+    def __init__(self, process: asyncssh.SSHServerProcess, user: dict[str, Any]) -> None:
+        self.process = process
+        self.user = user
+        self.buffer = ""
+        self.queue: asyncio.Queue[dict[str, Any]] | None = None
+        self._windows: list[float] = []
+        self._closed = False
+
+    # ── 输出 ────────────────────────────────────────────────────────────
+    def write(self, text: str) -> None:
+        if not self._closed:
+            self.process.stdout.write(text)
+
+    def prompt(self) -> None:
+        self.write(f"\r\n{CYAN}{self.user['display_name']}{RESET} › ")
+
+    def line_in(self, text: str) -> None:
+        """收到别人消息时，先清掉当前输入行，打印消息，再恢复输入行。"""
+        self.write(CLEAR_LINE)
+        self.write(text + "\r\n")
+        self.write(f"{CYAN}{self.user['display_name']}{RESET} › {self.buffer}")
+
+    def render_message(self, msg: dict[str, Any], *, self_echo: bool = False) -> str:
+        stamp = (msg.get("created_at") or "")[11:16]
+        name = msg.get("display_name") or "?"
+        # 只有终端来源才加标记；网页来源不加，避免输出多余的空样式序列
+        suffix = f"{DIM} · ssh{RESET}" if msg.get("source") == "ssh" else ""
+        color = GREEN if self_echo or name == self.user["display_name"] else YELLOW
+        return f"{DIM}{stamp}{RESET} {color}{name}{RESET}{suffix}: {msg.get('body', '')}"
+
+    # ── 生命周期 ────────────────────────────────────────────────────────
+    async def run(self) -> None:
+        self.process.channel.set_echo(False)
+        self.write(BANNER)
+        name = self.user["display_name"]
+        self.write(f"{DIM}已以 {name} 身份加入 #lobby。输入 /help 查看命令。{RESET}\r\n")
+
+        for msg in chat.recent("lobby", 12):
+            self.write(self.render_message(msg) + "\r\n")
+        self.prompt()
+
+        async with chat_bus() as queue:
+            self.queue = queue
+            reader = asyncio.create_task(self._read_input())
+            pusher = asyncio.create_task(self._push_messages())
+            try:
+                done, pending = await asyncio.wait(
+                    {reader, pusher}, return_when=asyncio.FIRST_COMPLETED
+                )
+                for task in pending:
+                    task.cancel()
+                for task in done:
+                    # 只吞普通异常；BaseException（如 KeyboardInterrupt）必须继续上抛
+                    with contextlib.suppress(Exception):
+                        task.result()
+            finally:
+                for task in (reader, pusher):
+                    task.cancel()
+                self._closed = True
+                # 连接断开时把残留任务收干净，避免"Task was destroyed"噪音
+                for task in (reader, pusher):
+                    with contextlib.suppress(BaseException):
+                        await task
+
+    async def _read_input(self) -> None:
+        while not self._closed:
+            data = await self.process.stdin.read(256)
+            if not data:
+                return
+            if isinstance(data, bytes):
+                data = data.decode("utf-8", "replace")
+            for ch in data:
+                if ch == "\x04":  # Ctrl-D
+                    return
+                if ch == "\x03":  # Ctrl-C
+                    self.write("^C\r\n")
+                    self.buffer = ""
+                    self.prompt()
+                    continue
+                if ch in "\r\n":
+                    if await self._submit():
+                        return
+                    continue
+                if ch in ("\x7f", "\b"):
+                    if self.buffer:
+                        self.buffer = self.buffer[:-1]
+                        self.write("\b \b")
+                    continue
+                if ch == "\x15":  # Ctrl-U 清行
+                    for _ in self.buffer:
+                        self.write("\b \b")
+                    self.buffer = ""
+                    continue
+                if ch < " ":
+                    continue
+                self.buffer += ch
+                self.write(ch)
+
+    async def _submit(self) -> bool:
+        """处理一行输入，返回 True 表示本次会话应当结束。"""
+        text = self.buffer.strip()
+        self.buffer = ""
+        if not text:
+            self.prompt()
+            return False
+        if text.startswith("/"):
+            should_quit = await self._command(text)
+            if not should_quit:
+                self.prompt()
+            return should_quit
+        if not self._allow():
+            self.write(f"\r\n{DIM}发送太快了，请稍等一秒。{RESET}")
+            self.prompt()
+            return False
+
+        payload = chat.post_message(
+            room="lobby",
+            display_name=self.user["display_name"],
+            body=text,
+            source="ssh",
+            author_id=self.user["id"],
+        )
+        # 自己发的消息由本地回显，不再从总线重复收到
+        self.write("\r\n" + self.render_message(payload["message"], self_echo=True))
+        await chat.publish_message(payload["message"])
+        self.prompt()
+        return False
+
+    def _allow(self) -> bool:
+        now = time.monotonic()
+        self._windows = [t for t in self._windows if now - t < 1.0]
+        if len(self._windows) >= 5:
+            return False
+        self._windows.append(now)
+        return True
+
+    async def _command(self, text: str) -> bool:
+        """执行斜杠命令，返回 True 表示退出会话。
+
+        这里**绝对不能** raise SystemExit：这个协程跑在 uvicorn 的事件循环里，
+        BaseException 冒泡到 loop 会直接终止整个进程——任何一个用户敲 /quit
+        都能把门户关掉。只能用普通返回值表达"结束本次会话"。
+        """
+        name, _, arg = text.partition(" ")
+        if name in ("/quit", "/exit", "/q"):
+            self.write("\r\n再见。\r\n")
+            return True
+        if name == "/help":
+            self.write("\r\n" + HELP + "\r\n")
+            return False
+        if name == "/who":
+            names = chat.who_spoke_recently()
+            self.write("\r\n" + (", ".join(names) if names else "（暂无）") + "\r\n")
+            return False
+        if name == "/history":
+            try:
+                limit = max(1, min(int(arg.strip() or 20), 100))
+            except ValueError:
+                limit = 20
+            self.write("\r\n")
+            for msg in chat.recent("lobby", limit):
+                self.write(self.render_message(msg) + "\r\n")
+            return False
+        self.write(f"\r\n{DIM}未知命令 {name}，输入 /help 查看帮助。{RESET}\r\n")
+        return False
+
+    async def _push_messages(self) -> None:
+        if self.queue is None:  # 防御：正常流程里 run() 一定先设置好
+            return
+        while not self._closed:
+            event = await self.queue.get()
+            if event.get("type") != "chat.message":
+                continue
+            msg = event.get("payload") or {}
+            if msg.get("source") == "ssh" and msg.get("author_id") == self.user["id"]:
+                continue  # 自己发的已本地回显
+            self.line_in(self.render_message(msg))
+
+
+def chat_bus():
+    """从事件总线取一个订阅（单独函数便于将来替换为 Redis）。"""
+    from ..events import bus
+
+    return bus.subscription()
+
+
+async def handle_process(process: asyncssh.SSHServerProcess) -> None:
+    """SSH 会话入口。"""
+    # encoding='utf-8' 已在 create_server 指定，这里拿到的就是 str
+    username = process.get_extra_info("username")
+    if isinstance(username, bytes):
+        username = username.decode("utf-8", "replace")
+    user = _lookup_user(username) if username else None
+    if user is None:
+        # 正常情况下走不到这里：认证阶段已经拒绝。留作防御。
+        process.stdout.write("账号不存在。\r\n")
+        process.exit(1)
+        return
+
+    session = ChatSession(process, user)
+    try:
+        await session.run()
+    except (SystemExit, asyncio.CancelledError):
+        pass
+    finally:
+        with contextlib.suppress(Exception):
+            process.exit(0)
+
+
+def make_host_key() -> asyncssh.SSHKey:
+    """首次启动生成并持久化主机密钥；重启后指纹不变，客户端不会报"主机密钥已更改"。"""
+    path = settings.ssh_host_key
+    if path.exists():
+        return asyncssh.read_private_key(str(path))
+    key = asyncssh.generate_private_key("ssh-ed25519")
+    key.write_private_key(str(path))
+    with contextlib.suppress(OSError):
+        path.chmod(0o600)
+    logger.info("generated SSH host key at %s", path)
+    return key
+
+
+async def start_server(host: str | None = None, port: int | None = None) -> asyncssh.SSHAcceptor:
+    """启动 SSH 服务。host/port 可覆盖配置，便于测试用临时端口。"""
+    return await asyncssh.create_server(
+        SSHServer,
+        host or settings.ssh_host,
+        port if port is not None else settings.ssh_port,
+        server_host_keys=[make_host_key()],
+        process_factory=handle_process,
+        encoding="utf-8",
+    )
+
+
+def fingerprint() -> str:
+    """主机密钥指纹，用于在网页上提示用户核对（防止中间人）。"""
+    try:
+        key = make_host_key()
+    except Exception:
+        return ""
+    import base64
+    import hashlib
+
+    raw = key.export_public_key()
+    digest = hashlib.sha256(raw).digest()
+    return "SHA256:" + base64.b64encode(digest).decode().rstrip("=")

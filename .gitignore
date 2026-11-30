@@ -1,0 +1,16 @@
+# 运行数据：数据库、上传的语音/视频、SSH 主机密钥、会话密钥
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# 编辑器 / 系统
+.DS_Store
+*.swp

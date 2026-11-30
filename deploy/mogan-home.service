@@ -1,0 +1,31 @@
+# systemd 单元示例
+#   sudo cp deploy/mogan-home.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now mogan-home
+
+[Unit]
+Description=Mogan Earth Home (莫干地球之家) portal
+After=network.target
+
+[Service]
+Type=simple
+User=mogan
+Group=mogan
+WorkingDirectory=/opt/mogan-home
+EnvironmentFile=/etc/mogan-home.env
+ExecStart=/opt/mogan-home/.venv/bin/python -m uvicorn app.main:app \
+    --host ${MOGAN_HOST} --port ${MOGAN_PORT} --proxy-headers \
+    --timeout-graceful-shutdown 10
+Restart=on-failure
+RestartSec=3
+
+# 数据目录需要可写（SQLite + 上传媒体）
+ReadWritePaths=/var/lib/mogan-home
+
+# 基础加固
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

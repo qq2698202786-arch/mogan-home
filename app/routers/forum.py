@@ -1,0 +1,173 @@
+"""技术论坛：分类 → 主题 → 回复。"""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+
+from ..db import get_db, insert, query_all, query_one
+from ..models import ReplyIn, ThreadIn
+from ..security import iso, now_utc, require_admin, require_user
+
+router = APIRouter(prefix="/api/forum", tags=["forum"])
+
+
+@router.get("/categories")
+def categories() -> dict:
+    with get_db() as conn:
+        rows = query_all(
+            conn,
+            """SELECT c.*, COUNT(t.id) AS thread_count,
+                      COALESCE(SUM(t.reply_count), 0) AS reply_count
+               FROM forum_categories c
+               LEFT JOIN forum_threads t ON t.category_id = c.id
+               GROUP BY c.id ORDER BY c.sort, c.id""",
+        )
+    return {"items": rows}
+
+
+@router.get("/threads")
+def threads(
+    category: str | None = None,
+    q: str | None = None,
+    limit: int = Query(30, ge=1, le=100),
+) -> dict:
+    where, params = [], []
+    if category:
+        where.append("c.slug = ?")
+        params.append(category)
+    if q:
+        where.append("(t.title LIKE ? OR t.body LIKE ?)")
+        params.extend([f"%{q}%", f"%{q}%"])
+    sql = """SELECT t.*, c.slug AS category_slug, c.name AS category_name,
+                    u.display_name AS author_name, u.avatar_hue
+             FROM forum_threads t
+             JOIN forum_categories c ON c.id = t.category_id
+             LEFT JOIN users u ON u.id = t.author_id"""
+    if where:
+        sql += " WHERE " + " AND ".join(where)
+    sql += " ORDER BY t.pinned DESC, COALESCE(t.last_reply_at, t.created_at) DESC LIMIT ?"
+    params.append(limit)
+    with get_db() as conn:
+        rows = query_all(conn, sql, tuple(params))
+    return {"items": rows}
+
+
+@router.get("/threads/{thread_id}")
+def thread_detail(thread_id: int) -> dict:
+    with get_db() as conn:
+        thread = query_one(
+            conn,
+            """SELECT t.*, c.slug AS category_slug, c.name AS category_name,
+                      u.display_name AS author_name, u.avatar_hue
+               FROM forum_threads t
+               JOIN forum_categories c ON c.id = t.category_id
+               LEFT JOIN users u ON u.id = t.author_id
+               WHERE t.id = ?""",
+            (thread_id,),
+        )
+        if thread is None:
+            raise HTTPException(404, "主题不存在")
+        conn.execute("UPDATE forum_threads SET views = views + 1 WHERE id = ?", (thread_id,))
+        replies = query_all(
+            conn,
+            """SELECT r.*, u.display_name AS author_name, u.avatar_hue
+               FROM forum_replies r LEFT JOIN users u ON u.id = r.author_id
+               WHERE r.thread_id = ? ORDER BY r.id ASC""",
+            (thread_id,),
+        )
+    thread["views"] = int(thread["views"]) + 1
+    return {"thread": thread, "replies": replies}
+
+
+@router.post("/threads", status_code=201)
+def create_thread(payload: ThreadIn, user: dict = Depends(require_user)) -> dict:
+    now = iso(now_utc())
+    with get_db() as conn:
+        cat = query_one(
+            conn, "SELECT id FROM forum_categories WHERE id = ?", (payload.category_id,)
+        )
+        if cat is None:
+            raise HTTPException(404, "分类不存在")
+        new_id = insert(
+            conn,
+            """INSERT INTO forum_threads
+               (category_id, author_id, title, body, last_reply_at, created_at)
+               VALUES (?,?,?,?,?,?)""",
+            (payload.category_id, user["id"], payload.title, payload.body, now, now),
+        )
+        row = query_one(conn, "SELECT * FROM forum_threads WHERE id = ?", (new_id,))
+    return row or {}
+
+
+@router.post("/threads/{thread_id}/replies", status_code=201)
+def create_reply(thread_id: int, payload: ReplyIn, user: dict = Depends(require_user)) -> dict:
+    now = iso(now_utc())
+    with get_db() as conn:
+        thread = query_one(conn, "SELECT id, locked FROM forum_threads WHERE id = ?", (thread_id,))
+        if thread is None:
+            raise HTTPException(404, "主题不存在")
+        if thread["locked"]:
+            raise HTTPException(403, "该主题已锁定，不能回复")
+        new_id = insert(
+            conn,
+            """INSERT INTO forum_replies (thread_id, author_id, body, created_at)
+               VALUES (?,?,?,?)""",
+            (thread_id, user["id"], payload.body, now),
+        )
+        conn.execute(
+            "UPDATE forum_threads SET reply_count = reply_count + 1, last_reply_at = ? "
+            "WHERE id = ?",
+            (now, thread_id),
+        )
+        row = query_one(
+            conn,
+            """SELECT r.*, u.display_name AS author_name, u.avatar_hue
+               FROM forum_replies r LEFT JOIN users u ON u.id = r.author_id WHERE r.id = ?""",
+            (new_id,),
+        )
+    return row or {}
+
+
+@router.post("/threads/{thread_id}/pin")
+def toggle_pin(thread_id: int, admin: dict = Depends(require_admin)) -> dict:
+    with get_db() as conn:
+        row = query_one(conn, "SELECT pinned FROM forum_threads WHERE id = ?", (thread_id,))
+        if row is None:
+            raise HTTPException(404, "主题不存在")
+        value = 0 if row["pinned"] else 1
+        conn.execute("UPDATE forum_threads SET pinned = ? WHERE id = ?", (value, thread_id))
+    return {"pinned": bool(value)}
+
+
+@router.post("/threads/{thread_id}/lock")
+def toggle_lock(thread_id: int, admin: dict = Depends(require_admin)) -> dict:
+    with get_db() as conn:
+        row = query_one(conn, "SELECT locked FROM forum_threads WHERE id = ?", (thread_id,))
+        if row is None:
+            raise HTTPException(404, "主题不存在")
+        value = 0 if row["locked"] else 1
+        conn.execute("UPDATE forum_threads SET locked = ? WHERE id = ?", (value, thread_id))
+    return {"locked": bool(value)}
+
+
+@router.delete("/threads/{thread_id}")
+def delete_thread(thread_id: int, admin: dict = Depends(require_admin)) -> dict:
+    """删除主题。回复由外键 ON DELETE CASCADE 一并清除。"""
+    with get_db() as conn:
+        changed = conn.execute("DELETE FROM forum_threads WHERE id = ?", (thread_id,)).rowcount
+    if not changed:
+        raise HTTPException(404, "主题不存在")
+    return {"ok": True}
+
+
+@router.get("/stats")
+def stats() -> dict:
+    with get_db() as conn:
+        row = query_one(
+            conn,
+            """SELECT (SELECT COUNT(*) FROM forum_threads) AS threads,
+                      (SELECT COUNT(*) FROM forum_replies) AS replies,
+                      (SELECT COUNT(*) FROM users) AS members,
+                      (SELECT COUNT(*) FROM wall_posts WHERE status='approved') AS wall""",
+        )
+    return row or {}

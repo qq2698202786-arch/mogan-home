@@ -1,0 +1,361 @@
+/**
+ * 应用外壳：路由、状态、登录、主题、实时通知。
+ *
+ * 路由是 hash 式的（#/wall），好处是刷新与直接分享都不需要服务端配合，
+ * 部署到任何静态主机或反向代理后面都能工作。
+ */
+
+import { api, ApiError, subscribeEvents } from "./api.js";
+import { avatar, closeModal, esc, openModal, toast } from "./ui.js";
+import * as views from "./views.js";
+import { renderAdmin } from "./admin.js";
+
+// ── 状态 ────────────────────────────────────────────────────────────────
+const state = {
+  user: null,
+  stats: null,
+  /** 离开当前视图时的清理钩子（例如关闭 WebSocket） */
+  onLeave: null,
+};
+
+const viewRoot = document.getElementById("view");
+
+// ── 主题 ────────────────────────────────────────────────────────────────
+const THEME_KEY = "mogan.theme";
+
+function applyTheme(theme) {
+  document.documentElement.setAttribute("data-theme", theme);
+  localStorage.setItem(THEME_KEY, theme);
+}
+
+function initTheme() {
+  const saved = localStorage.getItem(THEME_KEY);
+  const preferDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+  applyTheme(saved || (preferDark ? "dark" : "light"));
+  document.getElementById("theme-toggle").addEventListener("click", () => {
+    const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+    applyTheme(next);
+  });
+}
+
+// ── 顶栏 ────────────────────────────────────────────────────────────────
+function paintOnline(count) {
+  const node = document.getElementById("online-count");
+  if (node && count !== undefined) node.textContent = String(count);
+}
+
+function paintUser() {
+  // 管理入口只对管理员出现；普通成员看不到这个导航项
+  const adminLink = document.getElementById("nav-admin");
+  if (adminLink) adminLink.hidden = !(state.user && state.user.role === "admin");
+
+  const slot = document.getElementById("user-slot");
+  if (!state.user) {
+    slot.innerHTML = `<button class="btn btn--sm" id="login-entry">登录</button>`;
+    document.getElementById("login-entry").onclick = openAuth;
+    return;
+  }
+  const u = state.user;
+  slot.innerHTML = `
+    <button class="icon-btn" id="user-menu" style="width:auto;padding:0 6px 0 3px;gap:7px;display:inline-flex;align-items:center;border-radius:999px"
+            title="${esc(u.display_name)}">
+      ${avatar(u.display_name, u.avatar_hue, 26)}
+      ${u.role === "admin" ? '<span style="font-size:10px;letter-spacing:.08em;color:var(--clay);padding-right:6px">ADMIN</span>' : '<span style="width:6px"></span>'}
+    </button>`;
+  document.getElementById("user-menu").onclick = () => openUserMenu();
+}
+
+function openUserMenu() {
+  const u = state.user;
+  openModal(
+    `<h2>${esc(u.display_name)}</h2>
+     <p class="modal__sub">@${esc(u.username)} · ${u.role === "admin" ? "管理员" : "成员"}</p>
+     <div style="display:flex;flex-direction:column;gap:8px">
+       ${u.role === "admin" ? '<a class="btn btn--primary" href="#/admin" data-close>管理台</a>' : ""}
+       <a class="btn" href="#/about" data-close>团队成员</a>
+       <button class="btn" id="change-pwd">修改口令</button>
+       <button class="btn btn--danger" id="logout">退出登录</button>
+     </div>`,
+    {
+      onMount(view) {
+        view.querySelector("[data-close]")?.addEventListener("click", () => view.querySelector(".modal__close").click());
+        view.querySelector("#logout").addEventListener("click", async () => {
+          await api.logout().catch(() => {});
+          state.user = null;
+          paintUser();
+          view.querySelector(".modal__close").click();
+          toast("已退出");
+          route();
+        });
+        view.querySelector("#change-pwd").addEventListener("click", openPasswordForm);
+      },
+    },
+  );
+}
+
+function openPasswordForm() {
+  openModal(
+    `<h2>修改口令</h2>
+     <p class="modal__sub">修改后所有设备都需要重新登录。</p>
+     <div style="display:flex;flex-direction:column;gap:12px">
+       <div class="field"><label for="p-old">原口令</label><input class="input" type="password" id="p-old" autocomplete="current-password" /></div>
+       <div class="field"><label for="p-new">新口令（至少 8 位）</label><input class="input" type="password" id="p-new" autocomplete="new-password" /></div>
+     </div>
+     <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:18px">
+       <button class="btn" data-close>取消</button>
+       <button class="btn btn--primary" id="p-submit">确认修改</button>
+     </div>`,
+    {
+      onMount(view) {
+        view.querySelector("[data-close]").onclick = () => view.querySelector(".modal__close").click();
+        view.querySelector("#p-submit").addEventListener("click", async () => {
+          const oldPwd = view.querySelector("#p-old").value;
+          const newPwd = view.querySelector("#p-new").value;
+          try {
+            const res = await fetch("/api/auth/password", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ old_password: oldPwd, new_password: newPwd }),
+            });
+            const data = await res.json();
+            if (!res.ok) throw new ApiError(res.status, data.detail);
+            toast("口令已更新，请重新登录");
+            state.user = null;
+            paintUser();
+            closeModal();
+          } catch (err) {
+            toast(err.detail || "修改失败", "error");
+          }
+        });
+      },
+    },
+  );
+}
+
+// ── 登录 / 注册 ─────────────────────────────────────────────────────────
+function openAuth(mode = "login") {
+  openModal(
+    `<div class="tabs" role="tablist">
+       <button role="tab" aria-selected="${mode === "login"}" data-tab="login">登录</button>
+       <button role="tab" aria-selected="${mode === "register"}" data-tab="register">注册</button>
+     </div>
+     <div id="auth-login" style="display:${mode === "login" ? "block" : "none"}">
+       <div style="display:flex;flex-direction:column;gap:12px">
+         <div class="field"><label for="l-user">用户名</label><input class="input" id="l-user" autocomplete="username" /></div>
+         <div class="field"><label for="l-pass">口令</label><input class="input" type="password" id="l-pass" autocomplete="current-password" /></div>
+       </div>
+       <button class="btn btn--primary" id="l-submit" style="width:100%;margin-top:18px">登录</button>
+     </div>
+     <div id="auth-register" style="display:${mode === "register" ? "block" : "none"}">
+       <div style="display:flex;flex-direction:column;gap:12px">
+         <div class="field"><label for="r-user">用户名（字母数字，2–32 位）</label><input class="input" id="r-user" autocomplete="username" /></div>
+         <div class="field"><label for="r-name">显示名</label><input class="input" id="r-name" placeholder="同事看到的名字" /></div>
+         <div class="field"><label for="r-pass">口令（至少 8 位）</label><input class="input" type="password" id="r-pass" autocomplete="new-password" /></div>
+       </div>
+       <button class="btn btn--primary" id="r-submit" style="width:100%;margin-top:18px">注册并登录</button>
+     </div>`,
+    {
+      onMount(view) {
+        const tabs = view.querySelectorAll("[data-tab]");
+        tabs.forEach((tab) => {
+          tab.addEventListener("click", () => {
+            const name = tab.dataset.tab;
+            tabs.forEach((t) => t.setAttribute("aria-selected", String(t.dataset.tab === name)));
+            view.querySelector("#auth-login").style.display = name === "login" ? "block" : "none";
+            view.querySelector("#auth-register").style.display = name === "register" ? "block" : "none";
+          });
+        });
+
+        const afterAuth = (user) => {
+          state.user = user;
+          paintUser();
+          view.querySelector(".modal__close").click();
+          toast(`欢迎，${user.display_name}`);
+          route();
+        };
+
+        view.querySelector("#l-submit").addEventListener("click", async () => {
+          const username = view.querySelector("#l-user").value.trim();
+          const password = view.querySelector("#l-pass").value;
+          if (!username || !password) return toast("请填写用户名和口令", "error");
+          try {
+            afterAuth(await api.login(username, password));
+          } catch (err) {
+            toast(err.detail || "登录失败", "error");
+          }
+        });
+
+        view.querySelector("#r-submit").addEventListener("click", async () => {
+          const payload = {
+            username: view.querySelector("#r-user").value.trim(),
+            display_name: view.querySelector("#r-name").value.trim(),
+            password: view.querySelector("#r-pass").value,
+          };
+          if (!payload.username || !payload.display_name || !payload.password) {
+            return toast("请填写完整", "error");
+          }
+          try {
+            await api.register(payload);
+            afterAuth(await api.login(payload.username, payload.password));
+          } catch (err) {
+            toast(err.detail || "注册失败", "error");
+          }
+        });
+
+        view.querySelector("#l-user")?.focus();
+        view.querySelector("#auth-login").addEventListener("keydown", (evt) => {
+          if (evt.key === "Enter") view.querySelector("#l-submit").click();
+        });
+      },
+    },
+  );
+}
+
+// ── 路由 ────────────────────────────────────────────────────────────────
+const ROUTES = [
+  { re: /^\/?$/, view: views.renderHome, nav: "home" },
+  { re: /^\/updates\/([^/]+)$/, view: views.renderUpdate, nav: "home", keys: ["slug"] },
+  { re: /^\/wall$/, view: views.renderWall, nav: "wall" },
+  { re: /^\/forum$/, view: views.renderForum, nav: "forum" },
+  { re: /^\/forum\/c\/([^/]+)$/, view: views.renderCategory, nav: "forum", keys: ["slug"] },
+  { re: /^\/forum\/t\/(\d+)$/, view: views.renderThread, nav: "forum", keys: ["id"] },
+  { re: /^\/chat$/, view: views.renderChat, nav: "chat" },
+  { re: /^\/broadcast$/, view: views.renderBroadcast, nav: "broadcast" },
+  { re: /^\/about$/, view: views.renderAbout, nav: "about" },
+  { re: /^\/admin$/, view: renderAdmin, nav: "admin" },
+];
+
+function currentPath() {
+  // 去掉 query（如 #/admin?tab=wall）：路由只认路径，参数由视图自己读
+  const raw = location.hash.replace(/^#/, "").split("?")[0];
+  return raw || "/";
+}
+
+function paintNav(name) {
+  document.querySelectorAll("#nav a").forEach((a) => {
+    if (a.dataset.route === name) a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
+  });
+}
+
+async function route() {
+  const path = currentPath();
+
+  // 离开上一个视图：清理定时器/连接
+  if (typeof state.onLeave === "function") {
+    try { state.onLeave(); } catch { /* 忽略清理异常 */ }
+  }
+  state.onLeave = null;
+
+  const matched = ROUTES.map((r) => ({ r, m: path.match(r.re) })).find((x) => x.m);
+
+  if (!matched) {
+    viewRoot.innerHTML = `
+      <div class="page-head"><div><h1>页面不存在</h1><p>链接可能已经失效。</p></div></div>
+      <div><a class="btn" href="#/">回到首页</a></div>`;
+    paintNav("");
+    return;
+  }
+
+  const { r, m } = matched;
+  const params = {};
+  (r.keys || []).forEach((key, index) => {
+    params[key] = decodeURIComponent(m[index + 1] ?? "");
+  });
+
+  paintNav(r.nav);
+  // 聊天室是"整屏应用"式布局，底部留白收紧，让对话区吃满高度
+  viewRoot.classList.toggle("main--chat", r.nav === "chat");
+  document.title = "莫干地球之家 · Mogan Earth Home";
+  viewRoot.innerHTML = "";
+
+  const ctx = {
+    user: state.user,
+    stats: state.stats,
+    paintOnline,
+    openAuth,
+    set onLeave(fn) { state.onLeave = fn; },
+    get onLeave() { return state.onLeave; },
+  };
+
+  try {
+    await r.view(viewRoot, params, ctx);
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 401) {
+      openAuth();
+    } else {
+      viewRoot.innerHTML = `<div class="empty">${esc(err.detail || err.message || "出错了")}</div>`;
+    }
+  }
+
+  window.scrollTo(0, 0);
+}
+
+// ── 实时通知 ────────────────────────────────────────────────────────────
+function startEvents() {
+  subscribeEvents(["broadcast", "update.published", "wall.post"], (kind, payload) => {
+    if (kind === "broadcast") {
+      showBanner(payload);
+      toast(`📢 ${payload.title}`);
+    } else if (kind === "update.published") {
+      toast(`新版本发布：${payload.title}`);
+      if (currentPath() === "/") route();
+    } else if (kind === "wall.post" && currentPath() === "/wall") {
+      // 静默刷新，让人感觉"墙是活的"
+      const grid = document.getElementById("wall-grid");
+      if (grid) {
+        const id = `wall-refresh-${Date.now()}`;
+        grid.setAttribute("data-refresh", id);
+      }
+    }
+  });
+}
+
+function showBanner(payload) {
+  const host = document.getElementById("view");
+  if (!host) return;
+  const existing = document.getElementById("live-banner");
+  existing?.remove();
+  const node = document.createElement("div");
+  node.id = "live-banner";
+  node.className = "banner";
+  node.dataset.level = payload.level || "info";
+  node.innerHTML = `<strong>${esc(payload.title)}</strong><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(payload.body)}</span>
+    <button class="btn btn--sm btn--ghost" aria-label="关闭">×</button>`;
+  node.querySelector("button").onclick = () => node.remove();
+  host.insertBefore(node, host.firstChild);
+  setTimeout(() => node.remove(), 20000);
+}
+
+// ── 启动 ────────────────────────────────────────────────────────────────
+async function boot() {
+  initTheme();
+  document.getElementById("year").textContent = String(new Date().getFullYear());
+
+  try {
+    state.user = await api.me();
+  } catch {
+    state.user = null;
+  }
+  paintUser();
+
+  try {
+    const stats = await api.stats();
+    state.stats = stats;
+    paintOnline(stats.online);
+  } catch { /* 概况失败不阻塞 */ }
+
+  window.addEventListener("hashchange", route);
+  await route();
+  startEvents();
+
+  // 每 60 秒刷新在线数（轻量，不需要 WS）
+  setInterval(async () => {
+    try {
+      const stats = await api.stats();
+      paintOnline(stats.online);
+    } catch { /* 忽略 */ }
+  }, 60000);
+}
+
+boot();

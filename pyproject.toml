@@ -1,0 +1,41 @@
+[project]
+name = "mogan-home"
+version = "1.0.0"
+description = "莫干地球之家 · 平台开发团队门户"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+filterwarnings = ["ignore::DeprecationWarning:starlette.testclient"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+extend-exclude = ["data", "app/web"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "N", "UP", "B", "C4", "SIM", "RUF", "S", "ISC", "PIE"]
+# 全角标点在中文注释与文案里是正确写法，不是"易混淆字符"
+ignore = ["RUF001", "RUF002", "RUF003"]
+
+
+[tool.ruff.lint.flake8-bugbear]
+# FastAPI 的依赖注入必须写成 Depends(...)，它不是真正意义上的可变默认值。
+extend-immutable-calls = [
+    "fastapi.Depends",
+    "fastapi.Query",
+    "fastapi.File",
+    "fastapi.Form",
+    "fastapi.Header",
+    "fastapi.Path",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# 测试里允许 assert 宽泛异常、允许用 assert 做断言、允许硬编码口令
+"tests/*" = ["S101", "S105", "S106", "S107", "B017", "S311"]
+# seed 脚本使用固定演示口令是有意为之
+"scripts/seed.py" = ["S105", "S106"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app"]
