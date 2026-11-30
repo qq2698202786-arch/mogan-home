@@ -9,7 +9,18 @@
 #   · 非 root 运行（uid 10001），所有可写状态都在 /data 卷里：
 #     SQLite、上传媒体、会话密钥、SSH 主机密钥——备份就是备份这个卷；
 #   · 额外装 maxminddb：挂载一个 GeoLite2-City.mmdb 即可离线定位，无需重新构建。
-FROM python:3.12-slim
+#
+# 访问不了 Docker Hub / PyPI 的网络（例如 registry-1.docker.io 被 DNS 污染，
+# 报 "failed to resolve source metadata ... i/o timeout"）：用构建参数换镜像源，
+# 不需要改这个文件。compose 会从 .env 读取，见 deploy/docker.env.example：
+#   PYTHON_IMAGE=docker.m.daocloud.io/library/python:3.12-slim
+#   PIP_MIRROR=https://mirrors.aliyun.com/pypi/simple/
+ARG PYTHON_IMAGE=python:3.12-slim
+FROM ${PYTHON_IMAGE}
+
+# 留空 = 官方 PyPI。不直接用 PIP_INDEX_URL 这个名字：pip 会自动读取同名环境变量，
+# 空字符串反而会让 pip 报错。
+ARG PIP_MIRROR=
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -20,7 +31,8 @@ WORKDIR /app
 
 COPY requirements.txt ./
 RUN grep -vE '^\s*pytest' requirements.txt > /tmp/runtime-requirements.txt \
-    && pip install -r /tmp/runtime-requirements.txt maxminddb \
+    && pip install --default-timeout=60 ${PIP_MIRROR:+--index-url "$PIP_MIRROR"} \
+         -r /tmp/runtime-requirements.txt maxminddb \
     && rm /tmp/runtime-requirements.txt
 
 COPY app ./app

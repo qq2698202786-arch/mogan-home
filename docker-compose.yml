@@ -8,7 +8,12 @@
 # 老库会在启动时自动补列。备份见 README「Docker 部署」。
 services:
   mogan-home:
-    build: .
+    build:
+      context: .
+      # 国内等无法直连 Docker Hub / PyPI 的网络：在 .env 里设置这两项即可
+      args:
+        PYTHON_IMAGE: ${PYTHON_IMAGE:-python:3.12-slim}
+        PIP_MIRROR: ${PIP_MIRROR:-}
     image: mogan-home:1.1
     container_name: mogan-home
     restart: unless-stopped

@@ -175,7 +175,7 @@ mogan-home/
 ├── deploy/                # systemd / nginx / 环境变量示例、docker-entrypoint.sh、docker.env.example
 ├── Dockerfile             # 运行镜像（非 root、/data 卷、健康检查）
 ├── docker-compose.yml     # 一条命令部署
-├── tests/                 # 129 个用例
+├── tests/                 # 130 个用例
 └── data/                  # 运行时生成：数据库、媒体、密钥（已 gitignore）
 ```
 
@@ -230,6 +230,18 @@ docker compose logs mogan-home          # 未设口令时，初始管理员口�
 ```
 
 打开 `MOGAN_PUBLIC_URL`（默认 <http://localhost:8088>），SSH 聊天室在 2222 端口。
+
+> **构建卡在 `load metadata for docker.io/library/python:3.12-slim`、报 `i/o timeout`？**
+> 这台机器连不上 Docker Hub（常见于 DNS 污染，`registry-1.docker.io` 被解析到无关地址）。
+> 在 `.env` 里启用镜像源后重新构建即可，不需要改 Dockerfile：
+>
+> ```bash
+> PYTHON_IMAGE=docker.m.daocloud.io/library/python:3.12-slim   # 或 docker.1ms.run/library/python:3.12-slim
+> PIP_MIRROR=https://mirrors.aliyun.com/pypi/simple/
+> ```
+>
+> 不用 compose 时：`docker build --build-arg PYTHON_IMAGE=... --build-arg PIP_MIRROR=... -t mogan-home .`。
+> 公共镜像源会不定期失效，换一个即可；也可以在 Docker 守护进程里配置 `registry-mirrors`，对所有镜像生效。
 
 | 要点 | 说明 |
 |---|---|
@@ -331,7 +343,7 @@ source .venv/bin/activate
 pytest -q
 ```
 
-当前 **129 个用例**，覆盖：
+当前 **130 个用例**，覆盖：
 
 * 账户：注册、登录、口令哈希、会话过期、改密后旧会话失效
 * 动态：草稿不外泄、发布状态机、RSS、slug 冲突、**发布触发实时事件**

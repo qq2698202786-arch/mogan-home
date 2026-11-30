@@ -85,3 +85,14 @@ def test_compose_env_names_exist_in_config():
         )
     )
     assert passed and passed <= known, f"未被读取的变量：{passed - known}"
+
+
+def test_mirror_build_args_are_wired():
+    """被墙网络的唯一出路是构建参数；Dockerfile 默认值与 compose 传参必须一致。"""
+    dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+    assert "ARG PYTHON_IMAGE=python:3.12-slim" in dockerfile
+    assert "FROM ${PYTHON_IMAGE}" in dockerfile
+    assert '${PIP_MIRROR:+--index-url "$PIP_MIRROR"}' in dockerfile
+    assert "PYTHON_IMAGE: ${PYTHON_IMAGE:-python:3.12-slim}" in compose
+    assert "PIP_MIRROR: ${PIP_MIRROR:-}" in compose
