@@ -408,7 +408,9 @@ export function createEarth(stage, options = {}) {
         phi0 += (target.phi - phi0) * Math.min(1, dt * 3.2);
         if (Math.abs(d) < 0.002 && Math.abs(target.phi - phi0) < 0.002) target = null;
       } else if (!dragging && now > idleUntil && !reduceMotion()) {
-        lam0 += dt * (opts.compact ? 0.12 : 0.06);
+        // 自西向东自转：地表从左（西）向右（东）移动，即视点中心经度递减。
+        // 写成 += 会让地球倒着转（东→西）。
+        lam0 -= dt * (opts.compact ? 0.12 : 0.06);
       }
     }
 

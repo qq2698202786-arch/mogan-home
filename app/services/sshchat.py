@@ -25,6 +25,7 @@ import contextlib
 import logging
 import time
 import unicodedata
+from datetime import UTC, datetime, timedelta, timezone, tzinfo
 from typing import Any
 
 import asyncssh
@@ -55,7 +56,46 @@ DIM = "\x1b[2m"
 GREEN = "\x1b[32m"
 CYAN = "\x1b[36m"
 YELLOW = "\x1b[33m"
-CLEAR_LINE = "\r\x1b[2K"
+PROMPT_SEP = " › "
+
+
+def _zone() -> tzinfo:
+    """显示用时区。找不到时区数据库（精简镜像可能没有 tzdata）时，
+    上海退回固定 +08:00，其他退回本机时区，而不是让会话报错。"""
+    try:
+        from zoneinfo import ZoneInfo
+
+        return ZoneInfo(settings.timezone)
+    except Exception:  # ZoneInfoNotFoundError / ValueError 等
+        if settings.timezone in ("Asia/Shanghai", "Asia/Chongqing", "PRC"):
+            return timezone(timedelta(hours=8))
+        return datetime.now().astimezone().tzinfo or UTC
+
+
+def format_stamp(created_at: str | None, now: datetime | None = None) -> str:
+    """消息时间戳：今天的只显示 时:分:秒，更早的带上 月-日。"""
+    if not created_at:
+        return "--:--:--"
+    try:
+        dt = datetime.fromisoformat(created_at)
+    except ValueError:
+        return created_at[11:19]
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=UTC)
+    zone = _zone()
+    local = dt.astimezone(zone)
+    today = (now or datetime.now(UTC)).astimezone(zone).date()
+    return local.strftime("%H:%M:%S" if local.date() == today else "%m-%d %H:%M")
+
+
+def text_width(text: str) -> int:
+    """整段文本在终端上占的列数（按字素簇计算宽字符与表情）。"""
+    total = 0
+    rest = text
+    while rest:
+        rest, cluster = pop_grapheme(rest)
+        total += display_width(cluster)
+    return total
 
 ZWJ = "\u200d"
 
@@ -152,20 +192,37 @@ class ChatSession:
 
     # ── 输出 ────────────────────────────────────────────────────────────
     def write(self, text: str) -> None:
+        """终端处于 raw 模式，裸 \\n 只换行不回车，多行文字会逐行向右"错位"
+        （MOGAN 字符画就是这样乱掉的）。这里统一把换行规范成 \\r\\n。"""
         if not self._closed:
-            self.process.stdout.write(text)
+            self.process.stdout.write(text.replace("\r\n", "\n").replace("\n", "\r\n"))
+
+    def _prompt_text(self) -> str:
+        return f"{CYAN}{self.user['display_name']}{RESET}{PROMPT_SEP}"
 
     def prompt(self) -> None:
-        self.write(f"\r\n{CYAN}{self.user['display_name']}{RESET} › ")
+        self.write("\r\n" + self._prompt_text())
+
+    def _clear_input(self, buffer: str | None = None) -> None:
+        """抹掉当前输入行（含因过长而折行的部分），光标回到该行行首。"""
+        typed = self.buffer if buffer is None else buffer
+        try:
+            cols = int(self.process.get_terminal_size()[0]) or 80
+        except Exception:  # 无 PTY 时取不到窗口大小
+            cols = 80
+        used = text_width(self.user["display_name"] + PROMPT_SEP) + text_width(typed)
+        # 恰好写满一行时终端延迟换行，光标仍在上一行行尾
+        rows_up = (used - 1) // cols if used else 0
+        self.write("\r" + (f"\x1b[{rows_up}A" if rows_up else "") + "\x1b[J")
 
     def line_in(self, text: str) -> None:
         """收到别人消息时，先清掉当前输入行，打印消息，再恢复输入行。"""
-        self.write(CLEAR_LINE)
+        self._clear_input()
         self.write(text + "\r\n")
-        self.write(f"{CYAN}{self.user['display_name']}{RESET} › {self.buffer}")
+        self.write(self._prompt_text() + self.buffer)
 
     def render_message(self, msg: dict[str, Any], *, self_echo: bool = False) -> str:
-        stamp = (msg.get("created_at") or "")[11:16]
+        stamp = format_stamp(msg.get("created_at"))
         name = msg.get("display_name") or "?"
         # 只有终端来源才加标记；网页来源不加，避免输出多余的空样式序列
         suffix = f"{DIM} · ssh{RESET}" if msg.get("source") == "ssh" else ""
@@ -283,7 +340,8 @@ class ChatSession:
 
     async def _submit(self) -> bool:
         """处理一行输入，返回 True 表示本次会话应当结束。"""
-        text = self.buffer.strip()
+        typed = self.buffer
+        text = typed.strip()
         self.buffer = ""
         if not text:
             self.prompt()
@@ -314,10 +372,12 @@ class ChatSession:
             source="ssh",
             author_id=self.user["id"],
         )
-        # 自己发的消息由本地回显，不再从总线重复收到
-        self.write("\r\n" + self.render_message(payload["message"], self_echo=True))
+        # 回车后把输入行替换成带时间戳的正式消息，显示在上方；下面是新的空输入行。
+        # 自己发的消息由本地回显，不再从总线重复收到。
+        self._clear_input(typed)
+        self.write(self.render_message(payload["message"], self_echo=True) + "\r\n")
+        self.write(self._prompt_text())
         await chat.publish_message(payload["message"])
-        self.prompt()
         return False
 
     def _allow(self) -> bool:

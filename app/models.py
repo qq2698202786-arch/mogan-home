@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -161,3 +161,8 @@ class CategoryIn(BaseModel):
 
 class SettingsIn(BaseModel):
     values: dict[str, bool]
+
+
+class ContentIn(BaseModel):
+    #: 键 → 新值；null 表示恢复默认。类型与长度由 services/content.py 按字段校验
+    values: dict[str, Any]

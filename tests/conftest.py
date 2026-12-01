@@ -48,6 +48,7 @@ def clean_db():
         for table in (
             "audit_log",
             "site_settings",
+            "site_content",
             "geo_cache",
             "wall_likes",
             "wall_posts",

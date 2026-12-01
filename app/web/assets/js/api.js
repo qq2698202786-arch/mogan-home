@@ -119,6 +119,10 @@ export const api = {
   adminChat: (params) => request("/api/admin/chat" + qs(params)),
   adminSettings: () => request("/api/admin/settings"),
   saveSettings: (values) => request("/api/admin/settings", { method: "PUT", body: { values } }),
+  adminContent: () => request("/api/admin/content"),
+  saveContent: (values) => request("/api/admin/content", { method: "PUT", body: { values } }),
+  uploadContentImage: (form) => request("/api/admin/content/image", { method: "POST", form }),
+  uploadContentMedia: (form) => request("/api/admin/content/media", { method: "POST", form }),
   audit: (params) => request("/api/admin/audit" + qs(params)),
   deleteChannel: (key) => request(`/api/broadcast/channels/${key}`, { method: "DELETE" }),
 

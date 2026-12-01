@@ -67,6 +67,9 @@ class Settings:
     db_path: Path = DATA_DIR / "mogan_home.db"
     secret_key: str = field(default_factory=_secret_key)
 
+    #: 终端聊天室显示时间用的时区（库里一律存 UTC）。容器默认是 UTC，所以单独配置
+    timezone: str = os.environ.get("MOGAN_TZ", "Asia/Shanghai")
+
     #: 会话有效期（天）
     session_days: int = _int("MOGAN_SESSION_DAYS", 14)
     #: 上传上限（MB），语音/视频寄语

@@ -19,6 +19,7 @@ const SECTIONS = [
   { key: "updates", label: "产品动态", ico: "✦", perm: "updates.manage" },
   { key: "broadcast", label: "广播与通道", ico: "📢", perm: "broadcast.manage" },
   { key: "members", label: "成员与权限", ico: "👥", perm: "members.view" },
+  { key: "content", label: "页面内容", ico: "❖", perm: "console" },
   { key: "settings", label: "站点设置", ico: "⚙", perm: "console" },
   { key: "audit", label: "操作日志", ico: "≡", perm: "audit.view" },
 ];
@@ -37,7 +38,7 @@ const STATUS_LABEL = {
 const ROLE_LABEL = { superadmin: "超级管理员", admin: "管理员", moderator: "版主", member: "成员" };
 const ROLE_SCOPE = {
   superadmin: "拥有全部权限：站点设置、投递通道密钥、任免管理员。",
-  admin: "可以管理内容、动态、广播与普通成员 / 版主；站点设置、通道配置与管理员任免由超级管理员负责。",
+  admin: "可以管理内容、页面文案与图片、动态、广播与普通成员 / 版主；站点设置、通道配置与管理员任免由超级管理员负责。",
   moderator: "可以审核内容、查看成员与操作日志。",
 };
 const roleTag = (role) => `<span class="role-tag role-tag--${esc(role)}">${role === "superadmin" ? "♛ " : ""}${ROLE_LABEL[role] || esc(role)}</span>`;
@@ -71,7 +72,7 @@ export async function renderAdmin(root, _params, ctx) {
       <div>
         <div class="eyebrow">Console · 管理台</div>
         <h1>管理台</h1>
-        <p>内容审核、成员权限、站点开关与操作日志。所有操作即时生效，并记录在日志中。</p>
+        <p>内容审核、页面内容、成员权限、站点开关与操作日志。所有操作即时生效，并记录在日志中。</p>
         <p class="small muted" style="margin-top:6px">你的身份：${roleTag(ctx.user.role)} ${esc(ROLE_SCOPE[ctx.user.role] || "")}</p>
       </div>
       <span class="pill">${avatar(ctx.user.display_name, ctx.user.avatar_hue, 20)} @${esc(ctx.user.username)} · ${ROLE_LABEL[ctx.user.role]}</span>
@@ -92,8 +93,12 @@ export async function renderAdmin(root, _params, ctx) {
 
   const panel = $("#admin-panel", root);
 
+  // 首次进入时保留链接里的其他参数（如 &page=home），切换分区后丢弃
+  let initialQuery = location.hash.split("?")[1] || "";
   const goto = (key) => {
-    history.replaceState(null, "", `#/admin?tab=${key}`);
+    const query = key === requested && initialQuery ? initialQuery : `tab=${key}`;
+    initialQuery = "";
+    history.replaceState(null, "", `#/admin?${query}`);
     root.querySelectorAll("[data-tab]").forEach((b) =>
       b.setAttribute("aria-current", String(b.dataset.tab === key)),
     );
@@ -966,6 +971,309 @@ const PANELS = {
     }
   },
 
+  // ── 页面内容 ──────────────────────────────────────────────────────────
+  async content(panel, ctx) {
+    const editable = can(ctx.user, "content.edit");
+    panel.innerHTML = `
+      <div class="admin-toolbar"><h2>页面内容</h2>${editable ? "" : '<span class="tag">只读</span>'}</div>
+      <div id="content-body">${skeleton(3)}</div>`;
+    const body = $("#content-body", panel);
+
+    let pages;
+    try {
+      pages = (await api.adminContent()).pages;
+    } catch (err) {
+      body.innerHTML = `<div class="empty">${esc(errText(err))}</div>`;
+      return;
+    }
+
+    const clone = (v) => JSON.parse(JSON.stringify(v));
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    const requested = new URLSearchParams(location.hash.split("?")[1] || "").get("page");
+    let current = pages.some((p) => p.key === requested) ? requested : pages[0].key;
+    let fields = [];
+    let draft = {};
+
+    const load = (key) => {
+      current = key;
+      fields = pages.find((p) => p.key === key).fields;
+      draft = Object.fromEntries(fields.map((f) => [f.key, clone(f.value)]));
+      paint();
+    };
+    const dirtyKeys = () => fields.filter((f) => !same(draft[f.key], f.value)).map((f) => f.key);
+    const fieldTag = (f) =>
+      !same(draft[f.key], f.value)
+        ? '<span class="tag tag--bamboo">未保存</span>'
+        : f.overridden
+          ? '<span class="tag tag--sky">已修改</span>'
+          : "";
+
+    const mediaThumb = (value, kind) => {
+      const src = /^(\/media\/|https:\/\/)/.test(value || "") ? value : "";
+      if (!src) return `<span class="small muted">无${kind === "video" ? "视频" : "图片"}</span>`;
+      return kind === "video"
+        ? `<video src="${esc(src)}" muted preload="metadata" playsinline></video>`
+        : `<img src="${esc(src)}" alt="" />`;
+    };
+
+    const mediaInput = (value, attrs, kind) => {
+      const src = /^(\/media\/|https:\/\/)/.test(value || "") ? value : "";
+      const noun = kind === "video" ? "视频" : "图片";
+      return `
+        <div class="content-image" data-kind="${kind}">
+          <div class="content-image__thumb">${mediaThumb(src, kind)}</div>
+          <div class="content-image__controls">
+            <input class="input input--sm" ${attrs} value="${esc(value)}" placeholder="/media/… 或 https://…" ${editable ? "" : "disabled"} />
+            ${
+              editable
+                ? `<div style="display:flex;gap:6px">
+                     <button class="btn btn--sm" type="button" data-upload="${kind}">上传${noun}</button>
+                     ${value ? '<button class="btn btn--sm btn--ghost" type="button" data-clear-image>移除</button>' : ""}
+                   </div>`
+                : ""
+            }
+          </div>
+        </div>`;
+    };
+
+    const scalarInput = (f, value, attrs) => {
+      const dis = editable ? "" : "disabled";
+      if (f.kind === "para") {
+        const rows = Math.min(8, Math.max(2, String(value).split("\n").length + 1));
+        return `<textarea class="textarea" rows="${rows}" ${attrs} ${dis}>${esc(value)}</textarea>`;
+      }
+      if (f.kind === "image" || f.kind === "video") return mediaInput(value, attrs, f.kind);
+      if (f.kind === "select") {
+        const names = { primary: "主按钮", default: "普通", ghost: "文字按钮", normal: "普通", milestone: "里程碑" };
+        return `<select class="select select--sm" ${attrs} ${dis}>${f.options
+          .map((o) => `<option value="${esc(o)}" ${o === value ? "selected" : ""}>${esc(names[o] || o)}</option>`)
+          .join("")}</select>`;
+      }
+      const ph = f.kind === "link" ? 'placeholder="#/wall、/feed.xml 或 https://…"' : "";
+      return `<input class="input" ${attrs} value="${esc(value)}" ${ph} ${dis} />`;
+    };
+
+    const listEditor = (f) => {
+      const items = draft[f.key] || [];
+      return `
+        <div class="content-list">
+          ${items
+            .map(
+              (item, i) => `
+            <div class="content-list__item">
+              <div class="content-list__head">
+                <span class="small muted">第 ${i + 1} 条${
+                  [item.year, item.title || item.label].filter(Boolean).length
+                    ? ` · ${esc([item.year, item.title || item.label].filter(Boolean).join(" · "))}`
+                    : ""
+                }</span>
+                ${
+                  editable
+                    ? `<span class="content-list__ops">
+                         <button class="btn btn--sm btn--ghost" type="button" data-move="-1" data-key="${esc(f.key)}" data-index="${i}" ${i === 0 ? "disabled" : ""} aria-label="上移">↑</button>
+                         <button class="btn btn--sm btn--ghost" type="button" data-move="1" data-key="${esc(f.key)}" data-index="${i}" ${i === items.length - 1 ? "disabled" : ""} aria-label="下移">↓</button>
+                         <button class="btn btn--sm btn--ghost" type="button" data-remove data-key="${esc(f.key)}" data-index="${i}" aria-label="删除">✕</button>
+                       </span>`
+                    : ""
+                }
+              </div>
+              <div class="content-list__fields">
+                ${f.item
+                  .map(
+                    (sub) => `
+                  <label class="field ${["para", "image", "video"].includes(sub.kind) ? "content-list__wide" : ""}">
+                    <span class="small muted">${esc(sub.label)}</span>
+                    ${scalarInput(sub, item[sub.key] ?? "", `data-key="${esc(f.key)}" data-index="${i}" data-sub="${esc(sub.key)}"`)}
+                  </label>`,
+                  )
+                  .join("")}
+              </div>
+            </div>`,
+            )
+            .join("")}
+          ${
+            editable
+              ? `<button class="btn btn--sm" type="button" data-add="${esc(f.key)}" ${items.length >= (f.max_items || 24) ? "disabled" : ""}>＋ 添加一条</button>
+                 <span class="small muted">${items.length} / ${f.max_items || 24}</span>`
+              : ""
+          }
+        </div>`;
+    };
+
+    const fieldRow = (f) => `
+        <div class="content-field" data-field="${esc(f.key)}">
+          <div class="content-field__label">
+            <span>${esc(f.label)} ${fieldTag(f)}</span>
+            ${editable && !same(draft[f.key], f.default) ? `<button class="btn btn--sm btn--ghost" type="button" data-reset="${esc(f.key)}">恢复默认</button>` : ""}
+          </div>
+          ${f.hint ? `<div class="small muted">${esc(f.hint)}</div>` : ""}
+          ${f.kind === "list" ? listEditor(f) : scalarInput(f, draft[f.key] ?? "", `data-key="${esc(f.key)}"`)}
+        </div>`;
+
+    const PREVIEW = { site: "#/", home: "#/", wall: "#/wall", forum: "#/forum", chat: "#/chat", broadcast: "#/broadcast", about: "#/about" };
+
+    function paint() {
+      body.innerHTML = `
+        <div class="content-pages">
+          <div class="segmented" role="group" aria-label="页面">
+            ${pages.map((p) => `<button type="button" data-page="${esc(p.key)}" aria-pressed="${p.key === current}">${esc(p.label)}</button>`).join("")}
+          </div>
+          <a class="btn btn--sm btn--ghost" href="${PREVIEW[current] || "#/"}" target="_blank" rel="noopener">查看页面 ↗</a>
+        </div>
+        <p class="small muted" style="margin:10px 0 16px">
+          修改后点「保存」立即生效，已打开的页面会自动刷新。标题与说明里可以用 <code class="mono">*强调*</code>、<code class="mono">\`代码\`</code>，直接换行即换行。
+        </p>
+        <div class="content-form">${fields.map(fieldRow).join("")}</div>
+        ${
+          editable
+            ? `<div class="content-savebar">
+                 <span class="small muted" id="content-dirty"></span>
+                 <button class="btn btn--sm btn--ghost" type="button" id="content-discard">放弃修改</button>
+                 <button class="btn btn--primary btn--sm" type="button" id="content-save">保存</button>
+               </div>`
+            : ""
+        }
+        <input type="file" id="content-file" hidden />`;
+      paintDirty();
+    }
+
+    function paintDirty() {
+      const n = dirtyKeys().length;
+      const label = $("#content-dirty", body);
+      if (label) label.textContent = n ? `${n} 项未保存` : "没有未保存的修改";
+      const save = $("#content-save", body);
+      if (save) save.disabled = n === 0;
+      const discard = $("#content-discard", body);
+      if (discard) discard.disabled = n === 0;
+    }
+
+    /** 只重绘一个字段（输入时不整页重绘，否则光标会丢） */
+    function repaintField(key) {
+      const f = fields.find((x) => x.key === key);
+      const node = body.querySelector(`[data-field="${CSS.escape(key)}"]`);
+      if (f && node) node.outerHTML = fieldRow(f);
+      paintDirty();
+    }
+
+    function setValue(el, value) {
+      const { key, index, sub } = el.dataset;
+      if (sub !== undefined) draft[key][Number(index)][sub] = value;
+      else draft[key] = value;
+    }
+
+    // 输入：直接改草稿，只刷新"未保存"标记，不重绘输入框
+    body.addEventListener("input", (evt) => {
+      const el = evt.target.closest("[data-key]");
+      if (!el || el.tagName === "BUTTON") return;
+      setValue(el, el.value);
+      const f = fields.find((x) => x.key === el.dataset.key);
+      const tagHost = el.closest("[data-field]")?.querySelector(".content-field__label > span");
+      if (tagHost && f) tagHost.innerHTML = `${esc(f.label)} ${fieldTag(f)}`;
+      paintDirty();
+    });
+
+    let uploadTarget = null;
+    let uploadKind = "image";
+    const UPLOAD_ACCEPT = {
+      image: "image/jpeg,image/png,image/webp,image/gif",
+      video: "video/mp4,video/webm,video/quicktime",
+    };
+    body.addEventListener("change", async (evt) => {
+      // 图片 / 视频地址手动改完后只刷新缩略图。不能重绘整个字段：change 在失焦时触发，
+      // 此时用户往往刚点进下一个输入框，整段重绘会把那个框换掉，刚敲的字就丢了
+      const el = evt.target.closest("[data-key]");
+      const box = el?.closest(".content-image");
+      if (box) {
+        box.querySelector(".content-image__thumb").innerHTML = mediaThumb(el.value.trim(), box.dataset.kind);
+        return;
+      }
+      if (evt.target.id !== "content-file") return;
+      const file = evt.target.files?.[0];
+      evt.target.value = "";
+      const target = uploadTarget;
+      uploadTarget = null;
+      if (!file || !target) return;
+      const form = new FormData();
+      form.append("file", file);
+      const want = uploadKind;
+      const noun = want === "video" ? "视频" : "图片";
+      if (!file.type.startsWith(`${want}/`)) {
+        toast(`这里需要${noun}文件`, "error");
+        return;
+      }
+      toast(`${noun}上传中…`);
+      try {
+        const { url } = await api.uploadContentMedia(form);
+        setValue(target, url);
+        repaintField(target.dataset.key);
+        toast(`${noun}已上传，记得点「保存」`);
+      } catch (err) {
+        toast(errText(err), "error");
+      }
+    });
+
+    body.addEventListener("click", async (evt) => {
+      const btn = evt.target.closest("button");
+      if (!btn || btn.disabled) return;
+
+      if (btn.dataset.page) {
+        if (btn.dataset.page === current) return;
+        if (dirtyKeys().length && !window.confirm("当前页面有未保存的修改，确定离开？")) return;
+        history.replaceState(null, "", `#/admin?tab=content&page=${btn.dataset.page}`);
+        load(btn.dataset.page);
+      } else if (btn.dataset.reset) {
+        const f = fields.find((x) => x.key === btn.dataset.reset);
+        draft[f.key] = clone(f.default);
+        repaintField(f.key);
+      } else if (btn.dataset.add) {
+        const f = fields.find((x) => x.key === btn.dataset.add);
+        draft[f.key] = [...(draft[f.key] || []), Object.fromEntries(f.item.map((s) => [s.key, s.default ?? ""]))];
+        repaintField(f.key);
+      } else if (btn.dataset.move) {
+        const arr = draft[btn.dataset.key];
+        const i = Number(btn.dataset.index);
+        const j = i + Number(btn.dataset.move);
+        [arr[i], arr[j]] = [arr[j], arr[i]];
+        repaintField(btn.dataset.key);
+      } else if (btn.hasAttribute("data-remove")) {
+        draft[btn.dataset.key].splice(Number(btn.dataset.index), 1);
+        repaintField(btn.dataset.key);
+      } else if (btn.hasAttribute("data-clear-image")) {
+        const input = btn.closest(".content-image").querySelector("[data-key]");
+        setValue(input, "");
+        repaintField(input.dataset.key);
+      } else if (btn.hasAttribute("data-upload")) {
+        uploadTarget = btn.closest(".content-image").querySelector("[data-key]");
+        uploadKind = btn.dataset.upload || "image";
+        const picker = $("#content-file", body);
+        picker.accept = UPLOAD_ACCEPT[uploadKind];
+        picker.click();
+      } else if (btn.id === "content-discard") {
+        load(current);
+      } else if (btn.id === "content-save") {
+        // 与默认值相同就发 null：服务端删掉覆盖，以后默认文案更新时会跟着变
+        const values = Object.fromEntries(
+          dirtyKeys().map((k) => {
+            const f = fields.find((x) => x.key === k);
+            return [k, same(draft[k], f.default) ? null : draft[k]];
+          }),
+        );
+        btn.disabled = true;
+        try {
+          const res = await api.saveContent(values);
+          pages = res.pages;
+          load(current);
+          toast(res.changed.length ? `已保存 ${res.changed.length} 项，立即生效` : "没有需要保存的修改");
+        } catch (err) {
+          toast(errText(err), "error");
+          paintDirty();
+        }
+      }
+    });
+
+    load(current);
+  },
+
   // ── 操作日志 ──────────────────────────────────────────────────────────
   async audit(panel) {
     panel.innerHTML = `
@@ -979,6 +1287,7 @@ const PANELS = {
           <option value="member.">成员</option>
           <option value="update.">产品动态</option>
           <option value="settings.">设置</option>
+          <option value="content.">页面内容</option>
         </select>
       </div>
       <div id="audit-table">${skeleton(2)}</div>`;

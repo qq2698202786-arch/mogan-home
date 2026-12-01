@@ -39,6 +39,7 @@ services:
       MOGAN_MAX_UPLOAD_MB: ${MOGAN_MAX_UPLOAD_MB:-64}
       MOGAN_TRUST_PROXY: ${MOGAN_TRUST_PROXY:-false}
       MOGAN_GEO_HOME: ${MOGAN_GEO_HOME:-30.56,119.87,莫干山}
+      MOGAN_TZ: ${MOGAN_TZ:-Asia/Shanghai}
       MOGAN_GEOIP_DB: ${MOGAN_GEOIP_DB:-}
       MOGAN_GEOIP_URL: ${MOGAN_GEOIP_URL:-}
     volumes:

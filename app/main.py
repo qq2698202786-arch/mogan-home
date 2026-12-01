@@ -24,6 +24,7 @@ from fastapi.staticfiles import StaticFiles
 from .config import settings
 from .db import init_db
 from .routers import admin, auth, broadcast, chat, feed, forum, updates, wall
+from .services import content as site_content
 from .services import media as media_service
 
 logging.basicConfig(
@@ -99,6 +100,11 @@ def create_app() -> FastAPI:
                 "Content-Security-Policy": "default-src 'none'; media-src 'self'; img-src 'self'",
             },
         )
+
+    # ── 页面内容（公开只读；管理台在 /api/admin/content 修改） ──────────
+    @app.get("/api/content", tags=["content"])
+    def page_content() -> dict:
+        return {"values": site_content.values()}
 
     # ── 健康检查 ────────────────────────────────────────────────────────
     @app.get("/health", include_in_schema=False)

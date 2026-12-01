@@ -155,6 +155,7 @@ PERMISSIONS: dict[str, str] = {
     "channels.manage": "配置广播投递通道（含 Webhook 地址与密钥）",
     "settings.manage": "修改站点开关",
     "admins.manage": "任免管理员 / 超级管理员，处置其他管理员账号",
+    "content.edit": "编辑各页面展示的文案与图片",
     "audit.view": "查看操作日志",
 }
 

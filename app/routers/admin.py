@@ -22,11 +22,13 @@ from __future__ import annotations
 import secrets
 from datetime import timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 
 from ..db import get_db, insert, query_all, query_one
+from ..events import emit
 from ..models import (
     CategoryIn,
+    ContentIn,
     GeoIn,
     MemberCreateIn,
     MemberPatchIn,
@@ -44,7 +46,8 @@ from ..security import (
     now_utc,
     require_perm,
 )
-from ..services import audit, chat, delivery, geo, sitecfg
+from ..services import audit, chat, delivery, geo, media, sitecfg
+from ..services import content as site_content
 from . import wall as wall_router
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
@@ -508,6 +511,49 @@ def put_settings(
     for key in changed:
         audit.record(actor, "settings.update", key, "开启" if payload.values[key] else "关闭")
     return {"ok": True, "changed": changed, "items": sitecfg.snapshot()}
+
+
+# ── 页面内容 ─────────────────────────────────────────────────────────────
+
+
+@router.get("/content")
+def get_content(actor: dict = Depends(_console)) -> dict:
+    return {"pages": site_content.snapshot()}
+
+
+@router.put("/content")
+async def put_content(
+    payload: ContentIn, actor: dict = Depends(require_perm("content.edit"))
+) -> dict:
+    changed = site_content.update(payload.values, actor["id"])
+    if changed:
+        audit.record(actor, "content.update", ", ".join(changed[:8]), f"{len(changed)} 项")
+        # 已打开的页面收到后重新拉取内容，不用刷新
+        await emit("site.content", {"keys": changed})
+    return {"ok": True, "changed": changed, "pages": site_content.snapshot()}
+
+
+@router.post("/content/image", status_code=201)
+async def upload_content_image(
+    file: UploadFile = File(...), actor: dict = Depends(require_perm("content.edit"))
+) -> dict:
+    if not (file.content_type or "").lower().startswith("image/"):
+        raise HTTPException(415, "只能上传图片（JPG / PNG / WebP / GIF）")
+    saved = await media.save_upload(file)
+    audit.record(actor, "content.image", saved.filename, f"{saved.bytes} 字节")
+    return {"url": saved.url}
+
+
+@router.post("/content/media", status_code=201)
+async def upload_content_media(
+    file: UploadFile = File(...), actor: dict = Depends(require_perm("content.edit"))
+) -> dict:
+    """页面内容用的图片或视频（关于页的故事时间线）。不收音频：页面上没有放音频的位置。"""
+    if (file.content_type or "").lower().split("/")[0] not in ("image", "video"):
+        raise HTTPException(415, "只能上传图片（JPG / PNG / WebP / GIF）或视频（MP4 / WebM / MOV）")
+    saved = await media.save_upload(file)
+    audit.record(actor, f"content.{saved.kind}", saved.filename, f"{saved.bytes} 字节")
+    return {"url": saved.url, "kind": saved.kind}
 
 
 # ── 审计日志 ─────────────────────────────────────────────────────────────

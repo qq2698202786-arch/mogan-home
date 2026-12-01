@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>莫干地球之家 · Mogan Earth Home</title>
-  <meta name="description" content="莫干地球平台开发团队门户：产品动态、留言墙、技术论坛、终端聊天室与广播。" />
+  <meta name="description" id="meta-description" content="莫干地球平台开发团队门户：产品动态、留言墙、技术论坛、终端聊天室与广播。" />
   <meta name="color-scheme" content="light dark" />
   <meta name="theme-color" content="#f4f6fb" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#070b16" media="(prefers-color-scheme: dark)" />
@@ -20,10 +20,10 @@
   <div class="shell">
     <header class="topbar">
       <a class="brand" href="#/" aria-label="返回首页">
-        <span class="brand__seal" aria-hidden="true">莫</span>
+        <span class="brand__seal" id="brand-seal" aria-hidden="true">莫</span>
         <span class="brand__text">
-          <span class="brand__name">莫干地球之家</span>
-          <span class="brand__sub">Mogan Earth Home</span>
+          <span class="brand__name" id="brand-name">莫干地球之家</span>
+          <span class="brand__sub" id="brand-sub">Mogan Earth Home</span>
         </span>
       </a>
 
@@ -58,13 +58,9 @@
     </main>
 
     <footer class="footer">
-      <span>© <span id="year"></span> 莫干地球 · 全球地理信息与可持续发展研究院</span>
-      <span aria-hidden="true">·</span>
-      <a href="#/about">团队成员</a>
-      <span aria-hidden="true">·</span>
-      <a href="/feed.xml" target="_blank" rel="noopener">RSS 订阅</a>
-      <span aria-hidden="true">·</span>
-      <a href="/api/docs" target="_blank" rel="noopener">接口文档</a>
+      <!-- 署名与链接由 app.js 按管理台「页面内容」渲染；这里只是加载前的占位 -->
+      <span id="footer-credit"></span>
+      <span id="footer-links" style="display:contents"></span>
       <span style="margin-left:auto" class="mono" id="version">v1.2</span>
     </footer>
   </div>

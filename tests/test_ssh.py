@@ -277,3 +277,51 @@ def test_pop_grapheme_handles_emoji_sequences():
     assert sshchat.display_width("文") == 2
     assert sshchat.display_width("❤️") == 2
     assert sshchat.display_width("a") == 1
+
+
+@pytest.mark.asyncio
+async def test_banner_uses_crlf_and_enter_shows_stamped_message(clean_db, make_user):
+    """回归：字符画用裸 \\n 换行，raw 终端里逐行右移、MOGAN 变成乱码；
+    回车后输入行应被替换成"时间 名字: 内容"，并出现新的空输入行。"""
+    import re
+
+    make_user(username="stamp", password="password123", display_name="记时")
+    port = _free_port()
+    server = await sshchat.start_server("127.0.0.1", port)
+    try:
+        async with asyncssh.connect(
+            "127.0.0.1",
+            port,
+            username="stamp",
+            password="password123",
+            known_hosts=None,
+            login_timeout=8,
+        ) as conn:
+            proc = await conn.create_process(term_type="xterm", term_size=(40, 24))
+            banner = await _read_until(proc, "记时\x1b[0m › ")
+            art = banner[: banner.index("终端聊天室")]
+            assert re.search(r"(?<!\r)\n", art) is None, "字符画里不能有裸 \\n"
+            assert "|_|  |_|\\___/ \\___/_/ \\_\\_| \\_|" in art
+
+            # 输入超过一行宽（40 列）：回车时要上移光标把折行部分一起清掉
+            long = "这是一条足够长的消息会在终端里折行显示出来"
+            proc.stdin.write(long + "\r")
+            out = await _read_until(proc, f"{long}\r\n\x1b[36m记时\x1b[0m › ", timeout=4)
+            assert "\r\x1b[1A\x1b[J" in out
+            after = out[out.index("\x1b[J") :]
+            assert re.search(r"\d\d:\d\d:\d\d\x1b\[0m \x1b\[32m记时", after), after
+            assert after.rstrip().endswith("›")
+    finally:
+        server.close()
+        await server.wait_closed()
+
+
+def test_format_stamp_is_local_and_dated_when_old():
+    from datetime import UTC, datetime
+
+    assert sshchat.settings.timezone == "Asia/Shanghai"  # 默认时区（未设 MOGAN_TZ）
+    now = datetime(2026, 12, 1, 3, 0, tzinfo=UTC)  # 上海 11:00
+    assert sshchat.format_stamp("2026-12-01T02:30:05+00:00", now) == "10:30:05"
+    assert sshchat.format_stamp("2026-11-30T15:59:00+00:00", now) == "11-30 23:59"
+    assert sshchat.format_stamp(None, now) == "--:--:--"
+    assert sshchat.text_width("记时 › ab") == 2 * 2 + 3 + 2

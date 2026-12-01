@@ -190,6 +190,14 @@ CREATE TABLE IF NOT EXISTS site_settings (
     updated_by  INTEGER REFERENCES users(id) ON DELETE SET NULL
 );
 
+-- 页面内容（文案与图片）。只存被管理台改过的字段；默认值在 services/content.py。
+CREATE TABLE IF NOT EXISTS site_content (
+    key         TEXT    PRIMARY KEY,
+    value       TEXT    NOT NULL,                      -- JSON
+    updated_at  TEXT    NOT NULL,
+    updated_by  INTEGER REFERENCES users(id) ON DELETE SET NULL
+);
+
 CREATE TABLE IF NOT EXISTS geo_cache (
     ip          TEXT    PRIMARY KEY,
     lat         REAL,

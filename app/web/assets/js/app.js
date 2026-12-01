@@ -7,6 +7,7 @@
 
 import { api, ApiError, can, emitAppEvent, subscribeEvents } from "./api.js";
 import { avatar, closeModal, esc, openModal, toast } from "./ui.js";
+import { c, hrefAttrs, imageUrl, list, loadContent, text } from "./content.js";
 import * as views from "./views.js";
 import { renderAdmin } from "./admin.js";
 
@@ -36,6 +37,32 @@ function initTheme() {
     const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
     applyTheme(next);
   });
+}
+
+// ── 页面外壳：品牌、导航、页脚（内容来自管理台） ─────────────────────────
+const NAV_ROUTES = ["home", "wall", "forum", "chat", "broadcast", "about"];
+
+const baseTitle = () => `${c("site.name", "莫干地球之家")} · ${c("site.name_en", "Mogan Earth Home")}`;
+
+function paintShell() {
+  document.getElementById("brand-name").textContent = c("site.name", "莫干地球之家");
+  document.getElementById("brand-sub").textContent = c("site.name_en", "Mogan Earth Home");
+  const seal = document.getElementById("brand-seal");
+  const logo = imageUrl(c("site.logo"));
+  seal.classList.toggle("brand__seal--image", Boolean(logo));
+  seal.innerHTML = logo ? `<img src="${esc(logo)}" alt="" />` : text("site.seal");
+  document.getElementById("meta-description").setAttribute("content", c("site.description"));
+  document.querySelector(".brand")?.setAttribute("aria-label", `${c("site.name")} · 返回首页`);
+
+  for (const key of NAV_ROUTES) {
+    const link = document.querySelector(`#nav a[data-route="${key}"]`);
+    if (link) link.innerHTML = `${text(`nav.${key}`)}<small>${text(`nav.${key}_en`)}</small>`;
+  }
+
+  document.getElementById("footer-credit").innerHTML = text("site.footer", { year: new Date().getFullYear() });
+  document.getElementById("footer-links").innerHTML = list("site.footer_links")
+    .map((l) => `<span aria-hidden="true">·</span><a ${hrefAttrs(l.href)}>${esc(l.label)}</a>`)
+    .join("");
 }
 
 // ── 顶栏 ────────────────────────────────────────────────────────────────
@@ -274,7 +301,7 @@ async function route() {
   paintNav(r.nav);
   // 聊天室是"整屏应用"式布局，底部留白收紧，让对话区吃满高度
   viewRoot.classList.toggle("main--chat", r.nav === "chat");
-  document.title = "莫干地球之家 · Mogan Earth Home";
+  document.title = baseTitle();
   viewRoot.innerHTML = "";
 
   const ctx = {
@@ -301,11 +328,20 @@ async function route() {
 
 // ── 实时通知 ────────────────────────────────────────────────────────────
 function startEvents() {
-  const kinds = ["broadcast", "update.published", "wall.post", "wall.like", "wall.remove"];
+  const kinds = ["broadcast", "update.published", "wall.post", "wall.like", "wall.remove", "site.content"];
   subscribeEvents(kinds, (kind, payload) => {
     if (kind === "broadcast") {
       showBanner(payload);
       toast(`📢 ${payload.title}`);
+    } else if (kind === "site.content") {
+      // 管理员改了页面内容：重新拉取并重绘。管理台自己不重绘，免得打断正在编辑的表单
+      loadContent()
+        .then(() => {
+          paintShell();
+          if (!currentPath().startsWith("/admin")) route();
+        })
+        .catch(() => {});
+      return;
     } else if (kind === "update.published") {
       toast(`新版本发布：${payload.title}`);
       if (currentPath() === "/") route();
@@ -334,7 +370,10 @@ function showBanner(payload) {
 // ── 启动 ────────────────────────────────────────────────────────────────
 async function boot() {
   initTheme();
-  document.getElementById("year").textContent = String(new Date().getFullYear());
+  try {
+    await loadContent();
+  } catch { /* 与页面同源，失败极少见；此时文案为空但功能照常可用 */ }
+  paintShell();
 
   try {
     state.user = await api.me();
