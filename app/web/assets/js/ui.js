@@ -127,7 +127,7 @@ export function closeModal() {
 /**
  * 打开一个模态框。
  * @param {string} html 内部 HTML（调用方负责转义动态内容）
- * @param {{wide?: boolean, onMount?: (root: HTMLElement) => void}} options
+ * @param {{wide?: boolean, onMount?: (root: HTMLElement) => void, onClose?: () => void}} options
  */
 export function openModal(html, options = {}) {
   closeModal();
@@ -145,6 +145,7 @@ export function openModal(html, options = {}) {
     host.innerHTML = "";
     document.removeEventListener("keydown", onKey);
     closeCurrent = null;
+    options.onClose?.();
   };
   const onKey = (evt) => {
     if (evt.key === "Escape") close();

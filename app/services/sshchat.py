@@ -24,6 +24,7 @@ import asyncio
 import contextlib
 import logging
 import time
+import unicodedata
 from typing import Any
 
 import asyncssh
@@ -55,6 +56,55 @@ GREEN = "\x1b[32m"
 CYAN = "\x1b[36m"
 YELLOW = "\x1b[33m"
 CLEAR_LINE = "\r\x1b[2K"
+
+ZWJ = "\u200d"
+
+
+def _is_extend(ch: str) -> bool:
+    """不单独占位、附着在前一个字符上的码点：组合符、变体选择符、肤色、标签字符。"""
+    cp = ord(ch)
+    return bool(
+        unicodedata.combining(ch)
+        or ch in "\ufe0e\ufe0f" + ZWJ
+        or 0x1F3FB <= cp <= 0x1F3FF  # 肤色修饰
+        or 0xE0020 <= cp <= 0xE007F  # 旗帜标签序列
+    )
+
+
+def _is_regional(ch: str) -> bool:
+    return 0x1F1E6 <= ord(ch) <= 0x1F1FF  # 两个区域指示符组成一面国旗
+
+
+def pop_grapheme(text: str) -> tuple[str, str]:
+    """删掉末尾一个"用户眼里的字符"，返回 (剩余, 被删部分)。
+
+    不能简单 text[:-1]：👍🏽 是两个码点、👨‍👩‍👧 是五个、🇨🇳 是两个，
+    逐码点删会留下半个表情，终端上显示成乱码方块。
+    """
+    i = len(text)
+    while i > 0 and _is_extend(text[i - 1]):
+        i -= 1
+    if i > 0:
+        i -= 1
+    if i > 0 and _is_regional(text[i]) and _is_regional(text[i - 1]):
+        i -= 1
+    # ZWJ 序列：连接符前面的整个字符一起删
+    while i > 0 and text[i - 1] == ZWJ:
+        i -= 1
+        while i > 0 and _is_extend(text[i - 1]):
+            i -= 1
+        if i > 0:
+            i -= 1
+    return text[:i], text[i:]
+
+
+def display_width(cluster: str) -> int:
+    """一个字符簇在终端里占几列：中日韩文字与表情占 2 列，其余 1 列。"""
+    if not cluster or all(_is_extend(c) for c in cluster):
+        return 0
+    if "\ufe0f" in cluster or any(unicodedata.east_asian_width(c) in "WF" for c in cluster):
+        return 2
+    return 1
 
 
 class SSHServer(asyncssh.SSHServer):
@@ -97,6 +147,8 @@ class ChatSession:
         self.queue: asyncio.Queue[dict[str, Any]] | None = None
         self._windows: list[float] = []
         self._closed = False
+        self._escape = 0  # 0 普通 / 1 收到 ESC / 2 处于 CSI 序列中
+        self._last_cr = False
 
     # ── 输出 ────────────────────────────────────────────────────────────
     def write(self, text: str) -> None:
@@ -122,7 +174,7 @@ class ChatSession:
 
     # ── 生命周期 ────────────────────────────────────────────────────────
     async def run(self) -> None:
-        self.process.channel.set_echo(False)
+        # 不需要 set_echo(False)：行编辑器已关闭，服务端本就不会自动回显，回显全由 _read_input 负责
         self.write(BANNER)
         name = self.user["display_name"]
         self.write(f"{DIM}已以 {name} 身份加入 #lobby。输入 /help 查看命令。{RESET}\r\n")
@@ -154,14 +206,52 @@ class ChatSession:
                     with contextlib.suppress(BaseException):
                         await task
 
+    def _erase(self, removed: str) -> None:
+        """在终端上抹掉刚删掉的字符：按显示宽度退格，宽字符要退两格。"""
+        rest = removed
+        widths = []
+        while rest:
+            rest, cluster = pop_grapheme(rest)
+            widths.append(display_width(cluster))
+        cols = sum(widths)
+        if cols:
+            self.write("\b" * cols + " " * cols + "\b" * cols)
+
     async def _read_input(self) -> None:
+        """逐键处理（服务端关闭了 asyncssh 自带的行编辑器，见 start_server）。
+
+        每个可见字符立即回显，所以用户看到的就是正在输入的内容；
+        asyncssh 以 utf-8 增量解码，多字节的中文与表情不会被拆成半个。
+        """
         while not self._closed:
             data = await self.process.stdin.read(256)
             if not data:
                 return
             if isinstance(data, bytes):
                 data = data.decode("utf-8", "replace")
+            echo = []
             for ch in data:
+                # 方向键等转义序列（ESC [ A …）整段忽略，否则 "[A" 会被当成文字
+                if self._escape == 1:
+                    self._escape = 2 if ch in "[O" else 0
+                    continue
+                if self._escape == 2:
+                    if "\x40" <= ch <= "\x7e":
+                        self._escape = 0
+                    continue
+                if ch == "\x1b":
+                    self._escape = 1
+                    continue
+                # 有的终端回车发 "\r\n"：吞掉紧跟在 \r 后面的 \n，避免多出一个空行
+                if ch == "\n" and self._last_cr:
+                    self._last_cr = False
+                    continue
+                self._last_cr = ch == "\r"
+
+                # 控制键之前先把攒着的回显写出去，保证屏幕顺序与按键顺序一致
+                if echo and ch in "\r\n\x03\x04\x15\x7f\b":
+                    self.write("".join(echo))
+                    echo = []
                 if ch == "\x04":  # Ctrl-D
                     return
                 if ch == "\x03":  # Ctrl-C
@@ -175,18 +265,21 @@ class ChatSession:
                     continue
                 if ch in ("\x7f", "\b"):
                     if self.buffer:
-                        self.buffer = self.buffer[:-1]
-                        self.write("\b \b")
+                        self.buffer, removed = pop_grapheme(self.buffer)
+                        self._erase(removed)
                     continue
                 if ch == "\x15":  # Ctrl-U 清行
-                    for _ in self.buffer:
-                        self.write("\b \b")
+                    self._erase(self.buffer)
                     self.buffer = ""
                     continue
                 if ch < " ":
                     continue
+                if len(self.buffer) >= 1000:  # 与网页端同一上限，超出的字不再接收
+                    continue
                 self.buffer += ch
-                self.write(ch)
+                echo.append(ch)
+            if echo:
+                self.write("".join(echo))
 
     async def _submit(self) -> bool:
         """处理一行输入，返回 True 表示本次会话应当结束。"""
@@ -336,6 +429,10 @@ async def start_server(host: str | None = None, port: int | None = None) -> asyn
         server_host_keys=[make_host_key()],
         process_factory=handle_process,
         encoding="utf-8",
+        # 关掉 asyncssh 自带的行编辑器：它会把输入攒到回车才交给我们，
+        # 再加上我们关了回显，用户打字时屏幕上什么都看不见。
+        # 逐键处理与回显由 ChatSession._read_input 自己完成。
+        line_editor=False,
     )
 
 

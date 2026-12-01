@@ -189,20 +189,27 @@ def seed(admin: str, password: str, demo_users: bool, categories_only: bool) -> 
 
         # 留言
         if not query_all(conn, "SELECT id FROM wall_posts LIMIT 1"):
-            for index, (text, mood, guest) in enumerate(WALL):
+            # WALL 第三列是署名。署名恰好是演示成员的显示名时，记在该成员名下——
+            # 早期版本把它们都存成了同名"访客"留言，界面上于是出现两个"林"：
+            # 一个是成员，一个带访客标记，留言板按人分组时被拆成两组。
+            members_by_name = {}
+            for mid in member_ids:
+                row = query_one(conn, "SELECT display_name FROM users WHERE id = ?", (mid,))
+                if row:
+                    members_by_name[row["display_name"]] = mid
+            for index, (text, mood, signed) in enumerate(WALL):
+                if signed in members_by_name:
+                    author, guest = members_by_name[signed], None
+                elif signed:
+                    author, guest = None, signed  # 没有演示成员（--no-demo-users）时仍以访客署名
+                else:
+                    # 按顺序分配而不是随机：同样的种子数据每次初始化都一致，便于截图与文档对得上
+                    author, guest = (member_ids[index % len(member_ids)] if member_ids else None), None
                 insert(
                     conn,
                     """INSERT INTO wall_posts (author_id, guest_name, kind, text, mood, status, created_at)
                        VALUES (?,?,'text',?,?,'approved',?)""",
-                    (
-                        # 按顺序分配而不是随机：同样的种子数据每次初始化都一致，
-                        # 便于截图与文档对得上
-                        member_ids[index % len(member_ids)] if member_ids and not guest else None,
-                        guest,
-                        text,
-                        mood,
-                        now,
-                    ),
+                    (author, guest if author is None else None, text, mood, now),
                 )
 
         # 论坛主题

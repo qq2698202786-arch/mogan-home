@@ -222,3 +222,58 @@ async def test_two_ssh_sessions_see_each_other(clean_db, make_user):
     finally:
         server.close()
         await server.wait_closed()
+
+
+@pytest.mark.asyncio
+async def test_typing_is_echoed_before_enter(clean_db, make_user):
+    """回归：asyncssh 默认的行编辑器会把输入攒到回车，用户打字时什么都看不见。"""
+    make_user(username="typer", password="password123", display_name="打字员")
+    port = _free_port()
+    server = await sshchat.start_server("127.0.0.1", port)
+    try:
+        async with asyncssh.connect(
+            "127.0.0.1",
+            port,
+            username="typer",
+            password="password123",
+            known_hosts=None,
+            login_timeout=8,
+        ) as conn:
+            proc = await conn.create_process(term_type="xterm", term_size=(80, 24))
+            await _read_until(proc, "打字员")
+            # 逐个字符发送、不按回车：每个字都应立刻回显（含中文与多码点表情）
+            for ch in ["h", "i", "你", "👍🏽"]:
+                proc.stdin.write(ch)
+                echoed = await _read_until(proc, ch, timeout=3)
+                assert ch in echoed, f"{ch!r} 没有实时回显"
+            # 退格删掉整个 👍🏽（两个码点、两列宽），而不是只删肤色留下半个表情
+            proc.stdin.write("\x7f")
+            erased = await _read_until(proc, "\b\b  \b\b", timeout=3)
+            assert "\b\b  \b\b" in erased
+            # 方向键转义序列不应被当成文字；ZWJ 家庭表情整体保留
+            proc.stdin.write("\x1b[A👨‍👩‍👧\r")
+            await _read_until(proc, "👨‍👩‍👧", timeout=3)
+            await asyncio.sleep(0.3)
+            with get_db() as g:
+                rows = query_all(g, "SELECT body FROM chat_messages ORDER BY id DESC LIMIT 1")
+            assert rows[0]["body"] == "hi你👨‍👩‍👧"
+    finally:
+        server.close()
+        await server.wait_closed()
+
+
+def test_pop_grapheme_handles_emoji_sequences():
+    cases = {
+        "a👍🏽": ("a", "👍🏽"),
+        "x👨‍👩‍👧": ("x", "👨‍👩‍👧"),
+        "y🇨🇳": ("y", "🇨🇳"),
+        "z❤️": ("z", "❤️"),
+        "中文": ("中", "文"),
+        "é": ("", "é"),
+    }
+    for text, expected in cases.items():
+        assert sshchat.pop_grapheme(text) == expected, text
+    assert sshchat.display_width("👍🏽") == 2
+    assert sshchat.display_width("文") == 2
+    assert sshchat.display_width("❤️") == 2
+    assert sshchat.display_width("a") == 1

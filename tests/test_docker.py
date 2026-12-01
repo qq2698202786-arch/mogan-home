@@ -96,3 +96,15 @@ def test_mirror_build_args_are_wired():
     assert '${PIP_MIRROR:+--index-url "$PIP_MIRROR"}' in dockerfile
     assert "PYTHON_IMAGE: ${PYTHON_IMAGE:-python:3.12-slim}" in compose
     assert "PIP_MIRROR: ${PIP_MIRROR:-}" in compose
+
+
+def test_demo_wall_posts_belong_to_demo_members(clean_db):
+    """回归：署名为演示成员的示例留言曾被存成同名访客，界面上出现两个"林"。"""
+    bootstrap({"MOGAN_ADMIN_PASSWORD": "given-pass-123", "MOGAN_DEMO_DATA": "true"})
+    with get_db() as conn:
+        clash = query_one(
+            conn,
+            """SELECT COUNT(*) AS n FROM wall_posts w
+               JOIN users u ON u.display_name = w.guest_name""",
+        )
+    assert clash["n"] == 0

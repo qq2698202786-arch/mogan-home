@@ -278,25 +278,76 @@ const MOODS = ["感慨", "加油", "提问", "分享", "感谢"];
 const KIND_LABEL = { text: "文字", image: "照片", audio: "语音", video: "视频" };
 const WALL_VIEW_KEY = "mogan.wall.view";
 
+const BOARD_TAB_KEY = "mogan.board.tab";
+const KIND_ICON = { image: "📷", video: "🎬", audio: "🎙", text: "" };
+const PAGE = 100;
+
+/** 说话人：成员按显示名；访客单独标注，避免与同名成员混在一组 */
+const speakerOf = (p) =>
+  p.user_name ? { key: `u:${p.author_id ?? p.user_name}`, name: p.user_name, guest: false }
+    : { key: `g:${p.guest_name || "访客"}`, name: p.guest_name || "访客", guest: true };
+
+/** 搜索命中高亮：先按原文切分再逐段转义，绝不把未转义的文本拼进 HTML */
+function markText(text, q) {
+  const raw = String(text || "");
+  if (!q) return esc(raw);
+  const lower = raw.toLowerCase();
+  const needle = q.toLowerCase();
+  let out = "";
+  let i = 0;
+  for (let at = lower.indexOf(needle); at !== -1; at = lower.indexOf(needle, i)) {
+    out += esc(raw.slice(i, at)) + `<mark>${esc(raw.slice(at, at + needle.length))}</mark>`;
+    i = at + needle.length;
+  }
+  return out + esc(raw.slice(i));
+}
+
 export async function renderWall(root, _params, ctx) {
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   let view = localStorage.getItem(WALL_VIEW_KEY) || (reduce ? "grid" : "sky");
+  let tab = localStorage.getItem(BOARD_TAB_KEY) || "latest";
 
   root.innerHTML = `
     ${pageHead(
       "Message Clouds · 留言墙",
       "每一句话，都是一朵<span class='serif-em grad-text'>云</span>",
-      "文字、照片、语音或视频——写下想对团队说的话，它会化作一朵云飘过莫干山。点一朵云，看看它说了什么。",
+      "文字、照片、语音或视频——写下想对团队说的话，它会化作一朵云飘过莫干山。点一朵云，或在右侧留言板里找到它。",
       `<div class="segmented" id="wall-view" role="group" aria-label="视图">
          <button data-view="sky" aria-pressed="${view === "sky"}">☁️ 云海</button>
          <button data-view="grid" aria-pressed="${view === "grid"}">▦ 列表</button>
        </div>`,
     )}
     <div class="wall-layout">
-      <section class="sky" id="sky" ${view === "sky" ? "" : "hidden"} aria-label="留言云海">
-        <div class="sky__hint">✦ 悬停让云停下 · 点击展开</div>
-        <span class="pill sky__count" id="sky-count">—</span>
-      </section>
+      <div class="wall-stage" data-view="${view}">
+        <div class="wall-stage__main">
+          <section class="sky" id="sky" ${view === "sky" ? "" : "hidden"} aria-label="留言云海">
+            <div class="sky__hint">✦ 悬停让云停下 · 点击展开</div>
+            <span class="pill sky__count" id="sky-count">—</span>
+          </section>
+          <section class="wall-grid" id="wall-grid" ${view === "grid" ? "" : "hidden"}>${skeleton(3)}</section>
+        </div>
+
+        <aside class="board" id="board" aria-label="留言板">
+          <div class="board__head">
+            <div>
+              <h3>留言板 <small>Board</small></h3>
+              <div class="small muted" id="board-stat">—</div>
+            </div>
+            <span class="board__live" title="实时更新"><span class="pill__dot"></span>LIVE</span>
+          </div>
+          <div class="board__search">
+            <span aria-hidden="true">⌕</span>
+            <input class="input input--sm" id="board-q" type="search" placeholder="搜索内容、说话人、心情…" autocomplete="off" />
+          </div>
+          <div class="segmented board__tabs" id="board-tabs" role="tablist">
+            <button data-tab="latest" aria-pressed="${tab === "latest"}">🕒 最新</button>
+            <button data-tab="popular" aria-pressed="${tab === "popular"}">🔥 热门</button>
+            <button data-tab="people" aria-pressed="${tab === "people"}">👥 按人</button>
+          </div>
+          <div class="board__list" id="board-list" role="list">${skeleton(3)}</div>
+          <button class="btn btn--ghost btn--sm board__more" id="board-more" hidden>加载更早的留言</button>
+        </aside>
+      </div>
 
       <section class="composer" id="wall-composer">
         <div class="composer__top">
@@ -325,18 +376,195 @@ export async function renderWall(root, _params, ctx) {
           </div>
         </div>
       </section>
-
-      <section class="wall-grid" id="wall-grid" ${view === "grid" ? "" : "hidden"}>${skeleton(3)}</section>
     </div>`;
 
   const posts = new Map();
   const skyEl = $("#sky", root);
-  const sky = createSky(skyEl, { onOpen: (p) => openCloud(posts.get(p.id) || p, ctx, actions) });
   const grid = $("#wall-grid", root);
+  const stage = $(".wall-stage", root);
+  const list = $("#board-list", root);
+  const moreBtn = $("#board-more", root);
+  let query = "";
+  let linked = null; // 当前云 ↔ 留言板联动的留言 id
+  let releaseTimer = 0;
+  const fresh = new Set(); // 刚到的留言，留言板里闪一下
+
+  // ── 云 ↔ 留言板 联动 ──────────────────────────────────────────────────
+  const setLinked = (id, { scroll = false } = {}) => {
+    linked = id;
+    list.querySelectorAll(".board-item[aria-current]").forEach((n) => n.removeAttribute("aria-current"));
+    if (id == null) return;
+    const item = list.querySelector(`[data-board="${id}"]`);
+    if (!item) return;
+    item.setAttribute("aria-current", "true");
+    if (scroll) {
+      // 只滚动留言板自己，不带动整页
+      const top = item.offsetTop - list.offsetTop;
+      if (top < list.scrollTop || top + item.offsetHeight > list.scrollTop + list.clientHeight) {
+        list.scrollTo({ top: top - list.clientHeight / 2 + item.offsetHeight / 2, behavior: "smooth" });
+      }
+    }
+  };
+
+  const open = (post) => {
+    if (!post) return;
+    setLinked(post.id, { scroll: true });
+    sky.highlight(post.id);
+    // 关掉详情后，这朵云再亮一会儿，方便在天空里找到它
+    openCloud(posts.get(post.id) || post, ctx, actions, { onClose: () => release(2500) });
+  };
+
+  const sky = createSky(skyEl, {
+    onOpen: open,
+    onHover: (id) => {
+      if (id != null) setLinked(id, { scroll: true });
+      else if (!list.matches(":hover")) setLinked(null);
+    },
+  });
+
+  /** 留言板指向一条留言：云发光并停下；点击时还把它所在航道滑到画面中央 */
+  const point = (id, { focus = false } = {}) => {
+    clearTimeout(releaseTimer);
+    sky.highlight(id);
+    if (focus) sky.focus(id);
+    setLinked(id);
+    if (view === "grid" && focus) {
+      const card = grid.querySelector(`[data-card="${id}"]`);
+      card?.scrollIntoView({ behavior: "smooth", block: "center" });
+      card?.classList.add("wall-card--flash");
+      setTimeout(() => card?.classList.remove("wall-card--flash"), 1600);
+    }
+  };
+  const release = (delay = 0) => {
+    clearTimeout(releaseTimer);
+    releaseTimer = setTimeout(() => {
+      sky.highlight(null);
+      setLinked(null);
+    }, delay);
+  };
+
   const paintCount = () => {
     $("#sky-count", root).textContent = `☁️ ${sky.size} 朵云`;
   };
 
+  // ── 留言板渲染 ────────────────────────────────────────────────────────
+  const matches = (p) => {
+    if (!query) return true;
+    const sp = speakerOf(p);
+    const hay = [p.text, sp.name, p.mood, KIND_LABEL[p.kind]].filter(Boolean).join(" ").toLowerCase();
+    return hay.includes(query.toLowerCase());
+  };
+
+  const itemHtml = (p, rank = 0) => {
+    const sp = speakerOf(p);
+    const snippet = p.text ? markText(p.text.slice(0, 80), query) + (p.text.length > 80 ? "…" : "") : `<span class="muted">（${KIND_LABEL[p.kind]}）</span>`;
+    return `
+      <button class="board-item ${fresh.has(p.id) ? "board-item--new" : ""}" data-board="${p.id}" role="listitem"
+              ${linked === p.id ? 'aria-current="true"' : ""}>
+        ${rank ? `<span class="board-item__rank" data-rank="${rank}">${rank <= 3 ? ["🥇", "🥈", "🥉"][rank - 1] : rank}</span>` : ""}
+        ${avatar(sp.name, p.avatar_hue ?? 200, 30)}
+        <span class="board-item__body">
+          <span class="board-item__top">
+            <b>${markText(sp.name, query)}</b>${sp.guest ? '<span class="tag">访客</span>' : ""}
+            ${p.mood ? `<span class="board-item__mood">${markText(p.mood, query)}</span>` : ""}
+            <time datetime="${esc(p.created_at)}">${esc(fromNow(p.created_at))}</time>
+          </span>
+          <span class="board-item__text">${KIND_ICON[p.kind] ? `<span aria-hidden="true">${KIND_ICON[p.kind]}</span> ` : ""}${snippet}</span>
+        </span>
+        <span class="board-item__likes" data-liked="${p.liked}">♥ ${p.likes ?? 0}</span>
+      </button>`;
+  };
+
+  const renderBoard = () => {
+    const all = [...posts.values()];
+    const shown = all.filter(matches);
+    const speakers = new Set(all.map((p) => speakerOf(p).key));
+    $("#board-stat", root).textContent = query
+      ? `找到 ${shown.length} / ${all.length} 条`
+      : `共 ${all.length} 条 · 来自 ${speakers.size} 人`;
+
+    if (!shown.length) {
+      list.innerHTML = `<div class="board__empty">${query ? "没有匹配的留言。换个关键词试试？" : "还没有留言。"}</div>`;
+      return;
+    }
+    if (tab === "people") {
+      const groups = new Map();
+      for (const p of shown) {
+        const sp = speakerOf(p);
+        if (!groups.has(sp.key)) groups.set(sp.key, { ...sp, hue: p.avatar_hue ?? 200, items: [], likes: 0 });
+        const g = groups.get(sp.key);
+        g.items.push(p);
+        g.likes += p.likes || 0;
+      }
+      const ordered = [...groups.values()]
+        .map((g) => ({ ...g, items: g.items.sort((a, b) => b.id - a.id) }))
+        .sort((a, b) => b.items.length - a.items.length || b.items[0].id - a.items[0].id);
+      list.innerHTML = ordered
+        .map(
+          (g, i) => `
+        <details class="board-group" ${query || i < 4 ? "open" : ""}>
+          <summary>
+            ${avatar(g.name, g.hue, 26)}
+            <b>${markText(g.name, query)}</b>${g.guest ? '<span class="tag">访客</span>' : ""}
+            <span class="board-group__meta">${g.items.length} 条 · ♥ ${g.likes}</span>
+          </summary>
+          ${g.items.map((p) => itemHtml(p)).join("")}
+        </details>`,
+        )
+        .join("");
+    } else {
+      const sorted =
+        tab === "popular"
+          ? shown.sort((a, b) => (b.likes || 0) - (a.likes || 0) || b.id - a.id)
+          : shown.sort((a, b) => b.id - a.id);
+      list.innerHTML = sorted.map((p, i) => itemHtml(p, tab === "popular" ? i + 1 : 0)).join("");
+    }
+  };
+
+  // 悬停留言板 → 云发光；离开 → 稍后恢复；点击 → 云滑到中央并打开留言
+  list.addEventListener("mouseover", (evt) => {
+    const item = evt.target.closest("[data-board]");
+    if (item && Number(item.dataset.board) !== linked) point(Number(item.dataset.board));
+  });
+  list.addEventListener("mouseleave", () => release(600));
+  list.addEventListener("focusin", (evt) => {
+    const item = evt.target.closest("[data-board]");
+    if (item) point(Number(item.dataset.board));
+  });
+  list.addEventListener("click", (evt) => {
+    const item = evt.target.closest("[data-board]");
+    if (!item) return;
+    const id = Number(item.dataset.board);
+    point(id, { focus: true });
+    open(posts.get(id));
+  });
+
+  $("#board-tabs", root).addEventListener("click", (evt) => {
+    const btn = evt.target.closest("[data-tab]");
+    if (!btn) return;
+    tab = btn.dataset.tab;
+    localStorage.setItem(BOARD_TAB_KEY, tab);
+    root.querySelectorAll("[data-tab]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.tab === tab)));
+    list.scrollTop = 0;
+    renderBoard();
+  });
+  let searchTimer = 0;
+  $("#board-q", root).addEventListener("input", (evt) => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => {
+      query = evt.target.value.trim();
+      list.scrollTop = 0;
+      renderBoard();
+    }, 150);
+  });
+  // 搜索框里回车：直接打开第一条结果
+  $("#board-q", root).addEventListener("keydown", (evt) => {
+    if (evt.key !== "Enter") return;
+    const first = list.querySelector("[data-board]");
+    if (first) first.click();
+  });
+
+  // ── 列表视图与通用动作 ────────────────────────────────────────────────
   const actions = {
     liked(id, res) {
       const post = posts.get(id);
@@ -347,18 +575,21 @@ export async function renderWall(root, _params, ctx) {
         btn.dataset.liked = String(res.liked);
         btn.querySelector("[data-count]").textContent = res.likes;
       }
+      renderBoard();
     },
     removed(id) {
       posts.delete(id);
       sky.remove([id]);
       grid.querySelector(`[data-card="${id}"]`)?.remove();
+      if (linked === id) release();
+      renderBoard();
       paintCount();
     },
   };
 
   const paintGrid = () => {
-    const list = [...posts.values()].sort((a, b) => b.id - a.id);
-    grid.innerHTML = list.length ? list.map((p) => wallCard(p)).join("") : empty("天空还是空的，成为第一朵云吧。");
+    const listed = [...posts.values()].sort((a, b) => b.id - a.id);
+    grid.innerHTML = listed.length ? listed.map((p) => wallCard(p)).join("") : empty("天空还是空的，成为第一朵云吧。");
   };
   grid.addEventListener("click", async (evt) => {
     const likeBtn = evt.target.closest("[data-like]");
@@ -368,29 +599,37 @@ export async function renderWall(root, _params, ctx) {
       return;
     }
     const card = evt.target.closest("[data-card]");
-    if (card && !evt.target.closest("audio,video")) openCloud(posts.get(Number(card.dataset.card)), ctx, actions);
+    if (card && !evt.target.closest("audio,video")) open(posts.get(Number(card.dataset.card)));
   });
 
-  // 视图切换
   $("#wall-view", root).addEventListener("click", (evt) => {
     const btn = evt.target.closest("[data-view]");
     if (!btn) return;
     view = btn.dataset.view;
     localStorage.setItem(WALL_VIEW_KEY, view);
+    stage.dataset.view = view;
     root.querySelectorAll("[data-view]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.view === view)));
     skyEl.hidden = view !== "sky";
     grid.hidden = view !== "grid";
   });
 
-  // 实时：别人放飞的云飘进来、点赞让云长大、被隐藏的云散去
+  const arrive = (p, { launch = true } = {}) => {
+    if (posts.has(p.id)) return;
+    posts.set(p.id, p);
+    sky.add(p, { launch });
+    fresh.add(p.id);
+    setTimeout(() => {
+      fresh.delete(p.id);
+      list.querySelector(`[data-board="${p.id}"]`)?.classList.remove("board-item--new");
+    }, 2400);
+    paintGrid();
+    renderBoard();
+    paintCount();
+  };
+
+  // 实时：新云飘进来（留言板同步插入并闪一下）、点赞改变热门排名、被隐藏的云散去
   const offs = [
-    onAppEvent("wall.post", (p) => {
-      if (posts.has(p.id)) return;
-      posts.set(p.id, p);
-      sky.add(p, { launch: true });
-      paintGrid();
-      paintCount();
-    }),
+    onAppEvent("wall.post", (p) => arrive(p)),
     onAppEvent("wall.like", ({ id, likes }) => {
       const post = posts.get(id);
       if (!post) return;
@@ -398,11 +637,18 @@ export async function renderWall(root, _params, ctx) {
       sky.update(id, { likes });
       const count = grid.querySelector(`[data-like="${id}"] [data-count]`);
       if (count) count.textContent = likes;
+      renderBoard();
     }),
     onAppEvent("wall.remove", ({ ids }) => ids.forEach((id) => actions.removed(id))),
   ];
+  // 每分钟刷新一次"x 分钟前"
+  const clockTimer = setInterval(() => {
+    list.querySelectorAll("time[datetime]").forEach((t) => { t.textContent = fromNow(t.getAttribute("datetime")); });
+  }, 60000);
   ctx.onLeave = () => {
     offs.forEach((off) => off());
+    clearInterval(clockTimer);
+    clearTimeout(releaseTimer);
     sky.destroy();
     composer.dispose();
   };
@@ -413,23 +659,43 @@ export async function renderWall(root, _params, ctx) {
       return;
     }
     toast("☁️ 已放飞");
-    posts.set(post.id, post);
-    sky.add(post, { launch: true });
-    paintGrid();
-    paintCount();
+    arrive(post);
   });
 
+  // 分页：留言板与云海始终是同一批留言，"加载更多"两边一起追加
+  const loadMore = async () => {
+    const oldest = Math.min(...posts.keys());
+    moreBtn.disabled = true;
+    try {
+      const { items } = await api.wall({ limit: PAGE, before: oldest });
+      items.forEach((p) => posts.set(p.id, p));
+      sky.addMany(items);
+      paintGrid();
+      renderBoard();
+      paintCount();
+      moreBtn.hidden = items.length < PAGE;
+    } catch (err) {
+      toast(err.detail || "加载失败", "error");
+    } finally {
+      moreBtn.disabled = false;
+    }
+  };
+  moreBtn.addEventListener("click", loadMore);
+
   try {
-    const { items } = await api.wall({ limit: 60 });
+    const { items } = await api.wall({ limit: PAGE });
     items.forEach((p) => posts.set(p.id, p));
     sky.setPosts(items);
     paintGrid();
+    renderBoard();
     paintCount();
+    moreBtn.hidden = items.length < PAGE;
     if (!items.length) {
       skyEl.insertAdjacentHTML("beforeend", '<div class="sky__empty"><div>天空还是空的<br><span class="small muted">写下第一句话，放飞第一朵云。</span></div></div>');
     }
   } catch (err) {
     fail(grid, err);
+    fail(list, err);
   }
 }
 
@@ -479,7 +745,7 @@ async function like(id, ctx, actions, btn) {
 }
 
 /** 点开一朵云：完整内容 + 点赞 + （版主）审核 */
-function openCloud(p, ctx, actions) {
+function openCloud(p, ctx, actions, { onClose } = {}) {
   if (!p) return;
   const name = p.user_name || p.guest_name || "访客";
   const media =
@@ -511,6 +777,7 @@ function openCloud(p, ctx, actions) {
      </div>`,
     {
       wide: p.kind === "image" || p.kind === "video",
+      onClose,
       onMount(view) {
         const likeBtn = $("#cd-like", view);
         likeBtn.addEventListener("click", async () => {
