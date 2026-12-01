@@ -75,7 +75,7 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title=settings.app_name,
         description="面向平台开发团队的内部门户：产品动态、留言墙、技术论坛、聊天室与广播。",
-        version="1.1.0",
+        version="1.2.0",
         docs_url="/api/docs",
         openapi_url="/api/openapi.json",
         lifespan=lifespan,

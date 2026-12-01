@@ -7,10 +7,14 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from ..config import settings
 from ..db import dump_json, get_db, insert, load_json, query_all, query_one
 from ..models import BroadcastIn, ChannelIn, SubscriptionIn
-from ..security import current_user, iso, now_utc, require_admin, require_user
+from ..security import current_user, has_perm, iso, now_utc, require_perm, require_user
 from ..services import delivery
 
 router = APIRouter(prefix="/api/broadcast", tags=["broadcast"])
+
+_broadcast = require_perm("broadcast.manage")
+#: 通道配置里有 Webhook 地址与密钥，只交给超级管理员
+_channels = require_perm("channels.manage")
 
 
 def _shape(row: dict) -> dict:
@@ -21,9 +25,9 @@ def _shape(row: dict) -> dict:
 
 @router.get("/channels")
 def list_channels(request: Request) -> dict:
-    """通道清单。管理配置项（url/token）只对管理员可见。"""
+    """通道清单。配置项（url/token）只对持有 channels.manage 的超级管理员可见。"""
     user = current_user(request)
-    is_admin = bool(user and user["role"] == "admin")
+    is_admin = has_perm(user, "channels.manage")
     items = delivery.list_channels()
     if not is_admin:
         items = [
@@ -67,7 +71,7 @@ def get_message(message_id: int) -> dict:
 
 
 @router.post("/messages", status_code=201)
-async def create_message(payload: BroadcastIn, admin: dict = Depends(require_admin)) -> dict:
+async def create_message(payload: BroadcastIn, admin: dict = Depends(_broadcast)) -> dict:
     now = iso(now_utc())
     status = "draft"
     with get_db() as conn:
@@ -99,7 +103,7 @@ async def create_message(payload: BroadcastIn, admin: dict = Depends(require_adm
 
 
 @router.post("/messages/{message_id}/send")
-async def send_message(message_id: int, admin: dict = Depends(require_admin)) -> dict:
+async def send_message(message_id: int, admin: dict = Depends(_broadcast)) -> dict:
     return await _send(message_id, admin)
 
 
@@ -200,7 +204,7 @@ def set_subscription(payload: SubscriptionIn, user: dict = Depends(require_user)
 
 
 @router.post("/channels", status_code=201)
-def upsert_channel(payload: ChannelIn, admin: dict = Depends(require_admin)) -> dict:
+def upsert_channel(payload: ChannelIn, admin: dict = Depends(_channels)) -> dict:
     with get_db() as conn:
         existing = query_one(
             conn, "SELECT id FROM broadcast_channels WHERE key = ?", (payload.key,)
@@ -232,7 +236,7 @@ def upsert_channel(payload: ChannelIn, admin: dict = Depends(require_admin)) -> 
 
 
 @router.post("/channels/{key}/test")
-async def test_channel(key: str, admin: dict = Depends(require_admin)) -> dict:
+async def test_channel(key: str, admin: dict = Depends(_broadcast)) -> dict:
     """给管理员发一条测试消息，验证通道配置是否正确。"""
     with get_db() as conn:
         row = query_one(conn, "SELECT * FROM broadcast_channels WHERE key = ?", (key,))
@@ -252,7 +256,7 @@ async def test_channel(key: str, admin: dict = Depends(require_admin)) -> dict:
 
 
 @router.delete("/channels/{key}")
-def delete_channel(key: str, admin: dict = Depends(require_admin)) -> dict:
+def delete_channel(key: str, admin: dict = Depends(_channels)) -> dict:
     if key == "inapp":
         raise HTTPException(400, "站内通道是内置的，不能删除")
     with get_db() as conn:

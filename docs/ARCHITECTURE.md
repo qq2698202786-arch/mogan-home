@@ -259,7 +259,7 @@ SSE 与 WebSocket 是长连接，uvicorn 默认无限等待连接关闭，
 两条自我锁定防护写在接口里而不是前端：
 
 * 不能撤销自己的管理员权限；
-* 系统至少保留一名管理员。
+* 系统至少保留一名（v1.2 起：超级）管理员。
 
 前端也做了对应隐藏，但**真正的保证在服务端**——前端只是减少误操作。
 
@@ -269,6 +269,12 @@ SSE 与 WebSocket 是长连接，uvicorn 默认无限等待连接关闭，
 角色 → 权限的映射只在 `security.ROLE_PERMISSIONS` 一处。新增"只管广播的运营"
 这类角色只需改这张表。前端拿 `/api/auth/me` 返回的 `permissions` 决定显示哪些入口，
 但它只是减少误操作——每个接口都在服务端重新校验。
+
+**超级管理员与管理员（v1.2）。** `admin` 拿走三项站点级权限
+（`settings.manage`、`channels.manage`、`admins.manage`），这三项只属于 `superadmin`。
+成员管理按 `ROLE_RANK` 分级：`can_manage_role(actor, role)` 要求目标角色低于自己，
+持有 `admins.manage` 时不受此限；授予角色同理（`assignable_roles`）。
+老库没有超级管理员时，`db._ensure_superadmin` 把最早的未停用管理员升级，并写一条操作日志。
 
 **禁言与停用的生效时机。** 停用会删除该成员全部会话，`resolve_session` 再拦一道；
 禁言不踢线，但 WebSocket 与 SSH 每条消息都重新读取账号状态，

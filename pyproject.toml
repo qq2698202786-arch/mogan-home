@@ -1,6 +1,6 @@
 [project]
 name = "mogan-home"
-version = "1.1.0"
+version = "1.2.0"
 description = "莫干地球之家 · 平台开发团队门户"
 requires-python = ">=3.11"
 

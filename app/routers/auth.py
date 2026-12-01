@@ -142,7 +142,8 @@ def members() -> list[dict]:
         rows = conn.execute(
             """SELECT id, display_name, role, avatar_hue, bio, last_seen_at, geo_city
                FROM users WHERE status <> 'banned'
-               ORDER BY CASE role WHEN 'admin' THEN 0 WHEN 'moderator' THEN 1 ELSE 2 END, id
+               ORDER BY CASE role WHEN 'superadmin' THEN 0 WHEN 'admin' THEN 1
+                                   WHEN 'moderator' THEN 2 ELSE 3 END, id
                LIMIT 200"""
         ).fetchall()
     return [dict(r) for r in rows]

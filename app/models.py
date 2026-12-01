@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field, field_validator
 
 Level = Literal["info", "important", "urgent"]
 WallKind = Literal["text", "image", "audio", "video"]
-Role = Literal["member", "moderator", "admin"]
+Role = Literal["member", "moderator", "admin", "superadmin"]
 AccountStatus = Literal["active", "muted", "banned"]
 PostStatus = Literal["pending", "approved", "hidden"]
 

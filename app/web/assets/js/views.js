@@ -1721,7 +1721,7 @@ function openBroadcastComposer(ctx) {
 
 // ── 关于 ────────────────────────────────────────────────────────────────
 export async function renderAbout(root) {
-  const roleLabel = { admin: "管理员", moderator: "版主", member: "成员" };
+  const roleLabel = { superadmin: "超级管理员", admin: "管理员", moderator: "版主", member: "成员" };
   root.innerHTML = `
     ${pageHead("About · 关于", "关于这个<span class='serif-em grad-text'>家</span>", "莫干地球平台由一群人共同构建。这里记录他们，也记录我们自己。")}
     <div class="about-layout">

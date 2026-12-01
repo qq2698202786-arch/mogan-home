@@ -23,7 +23,7 @@ def test_channels_are_public_but_config_is_admin_only(client, clean_db, as_user)
     assert public[0]["key"] == "inapp"
     assert "config" not in public[0]
 
-    as_user("badmin", role="admin")
+    as_user("badmin", role="superadmin")
     admin_view = client.get("/api/broadcast/channels").json()["items"]
     assert "config" in admin_view[0]
 
@@ -165,7 +165,7 @@ def test_unsubscribe_removes_row(client, clean_db, as_user):
 
 
 def test_admin_can_upsert_and_delete_channel(client, clean_db, as_user):
-    as_user("badmin8", role="admin")
+    as_user("badmin8", role="superadmin")
     payload = {
         "key": "wecom",
         "name": "企业微信",
@@ -183,7 +183,7 @@ def test_admin_can_upsert_and_delete_channel(client, clean_db, as_user):
 
 def test_inapp_channel_cannot_be_deleted(client, clean_db, as_user):
     _seed_inapp()
-    as_user("badmin9", role="admin")
+    as_user("badmin9", role="superadmin")
     assert client.delete("/api/broadcast/channels/inapp").status_code == 400
 
 

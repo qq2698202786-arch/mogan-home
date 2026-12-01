@@ -63,7 +63,7 @@ def test_cannot_demote_last_admin(client, clean_db, as_user):
 
 
 def test_promote_and_demote_member(client, clean_db, as_user):
-    as_user("boss5", role="admin")
+    as_user("boss5", role="superadmin")
     client.post(
         "/api/auth/register",
         json={"username": "riser", "password": "password123", "display_name": "升职"},

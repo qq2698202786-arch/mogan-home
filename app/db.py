@@ -78,6 +78,33 @@ def init_db(path: Path | str | None = None) -> None:
     with get_db(path) as conn:
         _migrate(conn)
         conn.executescript(sql)
+        _ensure_superadmin(conn)
+
+
+def _ensure_superadmin(conn: sqlite3.Connection) -> None:
+    """v1.2 起管理员分为"超级管理员"与"管理员"。老库里没有超级管理员时，
+    把最早创建的一名未停用管理员升为超级管理员，其余管理员保持为普通管理员，
+    以免升级后无人能修改站点设置、任免管理员。幂等：已有超级管理员就什么都不做。"""
+    if conn.execute("SELECT 1 FROM users WHERE role = 'superadmin' LIMIT 1").fetchone():
+        return
+    row = conn.execute(
+        """SELECT id, username FROM users WHERE role = 'admin' AND status <> 'banned'
+           ORDER BY created_at, id LIMIT 1"""
+    ).fetchone()
+    if row is None:
+        return
+    from datetime import UTC, datetime
+
+    conn.execute("UPDATE users SET role = 'superadmin' WHERE id = ?", (row["id"],))
+    conn.execute(
+        """INSERT INTO audit_log (actor_id, actor_name, action, target, detail, created_at)
+           VALUES (NULL, '系统', 'member.role', ?, ?, ?)""",
+        (
+            f"user:{row['id']}",
+            f"{row['username']}：admin → superadmin（升级时自动指定）",
+            datetime.now(UTC).replace(microsecond=0).isoformat(),
+        ),
+    )
 
 
 # ── 查询辅助 ─────────────────────────────────────────────────────────────

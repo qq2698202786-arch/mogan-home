@@ -69,7 +69,7 @@ def test_audio_webm_is_audio_not_video(client, as_user):
 
 
 def test_review_switch_off_publishes_guest_and_media(client, as_user):
-    as_user("boss", role="admin")
+    as_user("boss", role="superadmin")
     res = client.put("/api/admin/settings", json={"values": {"wall_require_review": False}})
     assert res.status_code == 200
     client.post("/api/auth/logout")
@@ -78,19 +78,19 @@ def test_review_switch_off_publishes_guest_and_media(client, as_user):
 
 
 def test_guest_switch_off_requires_login(client, as_user):
-    as_user("boss", role="admin")
+    as_user("boss", role="superadmin")
     client.put("/api/admin/settings", json={"values": {"wall_allow_guest": False}})
     client.post("/api/auth/logout")
     assert client.post("/api/wall", json={"text": "x", "guest_name": "客"}).status_code == 401
 
 
 def test_unknown_setting_is_rejected(client, as_user):
-    as_user("boss", role="admin")
+    as_user("boss", role="superadmin")
     assert client.put("/api/admin/settings", json={"values": {"nope": True}}).status_code == 400
 
 
 def test_registration_switch_is_runtime(client, as_user):
-    as_user("boss", role="admin")
+    as_user("boss", role="superadmin")
     client.put("/api/admin/settings", json={"values": {"allow_registration": False}})
     res = client.post(
         "/api/auth/register",
@@ -199,7 +199,7 @@ def test_banned_member_is_logged_out_and_cannot_login(client, make_user):
 
 
 def test_cannot_ban_self_but_can_ban_other_admin(client, as_user, make_user):
-    me = as_user("boss", role="admin")
+    me = as_user("boss", role="superadmin")
     res = client.patch(f"/api/admin/members/{me['id']}", json={"status": "banned"})
     assert res.status_code == 400
     other = make_user("other", role="admin")
@@ -329,7 +329,7 @@ def test_member_ip_visible_to_staff_only(client, as_user, make_user):
 
 
 def test_map_switch_hides_people(client, as_user):
-    me = as_user("boss", role="admin")
+    me = as_user("boss", role="superadmin")
     geo.record(me["id"], "127.0.0.1")
     client.put("/api/admin/settings", json={"values": {"chat_map": False}})
     assert client.get("/api/chat/geo").json() == {"enabled": False, "people": [], "home": None}

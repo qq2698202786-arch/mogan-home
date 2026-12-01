@@ -34,7 +34,13 @@ const STATUS_LABEL = {
   skipped: "已跳过",
   failed: "投递失败",
 };
-const ROLE_LABEL = { admin: "管理员", moderator: "版主", member: "成员" };
+const ROLE_LABEL = { superadmin: "超级管理员", admin: "管理员", moderator: "版主", member: "成员" };
+const ROLE_SCOPE = {
+  superadmin: "拥有全部权限：站点设置、投递通道密钥、任免管理员。",
+  admin: "可以管理内容、动态、广播与普通成员 / 版主；站点设置、通道配置与管理员任免由超级管理员负责。",
+  moderator: "可以审核内容、查看成员与操作日志。",
+};
+const roleTag = (role) => `<span class="role-tag role-tag--${esc(role)}">${role === "superadmin" ? "♛ " : ""}${ROLE_LABEL[role] || esc(role)}</span>`;
 const ACCOUNT_LABEL = { active: "正常", muted: "禁言", banned: "停用" };
 const KIND_LABEL = { text: "文字", image: "照片", audio: "语音", video: "视频" };
 
@@ -66,6 +72,7 @@ export async function renderAdmin(root, _params, ctx) {
         <div class="eyebrow">Console · 管理台</div>
         <h1>管理台</h1>
         <p>内容审核、成员权限、站点开关与操作日志。所有操作即时生效，并记录在日志中。</p>
+        <p class="small muted" style="margin-top:6px">你的身份：${roleTag(ctx.user.role)} ${esc(ROLE_SCOPE[ctx.user.role] || "")}</p>
       </div>
       <span class="pill">${avatar(ctx.user.display_name, ctx.user.avatar_hue, 20)} @${esc(ctx.user.username)} · ${ROLE_LABEL[ctx.user.role]}</span>
     </div>
@@ -168,7 +175,7 @@ const PANELS = {
       panel.innerHTML = `
         <div class="admin-stats">
           ${[
-            ["成员", o.members, `${o.admins} 管理员 · ${o.moderators} 版主`],
+            ["成员", o.members, `${o.superadmins} 超级管理员 · ${o.admins} 管理员 · ${o.moderators} 版主`],
             ["天上的云", o.wall_approved, `${o.wall_images} 照片 · ${o.wall_av} 音视频`],
             ["论坛", o.threads, `${o.replies} 条回复`],
             ["今日聊天", o.chat_today, `累计 ${o.chat_total} · ${o.located} 人在地图上`],
@@ -653,11 +660,12 @@ const PANELS = {
   },
 
   // ── 广播与通道 ────────────────────────────────────────────────────────
-  async broadcast(panel) {
+  async broadcast(panel, ctx) {
+    const config = can(ctx.user, "channels.manage");
     panel.innerHTML = `
       <div class="admin-toolbar">
         <h2>广播与通道</h2>
-        <button class="btn btn--sm" id="new-channel">＋ 新增通道</button>
+        ${config ? '<button class="btn btn--sm" id="new-channel">＋ 新增通道</button>' : '<span class="tag" title="通道配置含密钥，由超级管理员维护">配置只读 · 超级管理员维护</span>'}
       </div>
       <div id="channels">${skeleton(2)}</div>
       <div class="section-title" style="margin-top:28px"><h2>投递记录</h2></div>
@@ -682,15 +690,15 @@ const PANELS = {
                   ${c.kind !== "inapp" && !c.configured ? '<span class="tag tag--clay">未配置</span>' : ""}
                 </td>
                 <td class="small muted mono" style="max-width:260px;overflow:hidden;text-overflow:ellipsis">
-                  ${esc(JSON.stringify(c.config || {}))}
+                  ${config ? esc(JSON.stringify(c.config || {})) : "（已隐藏）"}
                 </td>
                 <td class="right admin-actions">
                   ${
                     c.key === "inapp"
                       ? '<span class="small muted">内建通道</span>'
-                      : `<button class="btn btn--sm" data-cfg="${esc(c.key)}">配置</button>
+                      : `${config ? `<button class="btn btn--sm" data-cfg="${esc(c.key)}">配置</button>` : ""}
                          <button class="btn btn--sm" data-test="${esc(c.key)}">测试</button>
-                         <button class="btn btn--sm btn--danger" data-del="${esc(c.key)}">删除</button>`
+                         ${config ? `<button class="btn btn--sm btn--danger" data-del="${esc(c.key)}">删除</button>` : ""}`
                   }
                 </td>
               </tr>`,
@@ -757,7 +765,7 @@ const PANELS = {
       }
     };
 
-    $("#new-channel", panel).addEventListener("click", () => openChannelEditor(null, reloadChannels));
+    $("#new-channel", panel)?.addEventListener("click", () => openChannelEditor(null, reloadChannels));
     await Promise.all([reloadChannels(), reloadHistory()]);
   },
 
@@ -784,10 +792,11 @@ const PANELS = {
     const box = $("#members-table", panel);
     const filters = { q: "", role: "", status: "" };
     let items = [];
+    let assignable = [];
 
     const reload = async () => {
       try {
-        items = (await api.adminMembers(filters)).items;
+        ({ items, assignable = [] } = await api.adminMembers(filters));
         box.innerHTML = items.length
           ? `<table class="admin-table">
           <thead><tr><th>成员</th><th>角色</th><th>状态</th><th>位置 / 登录地址</th><th>贡献</th><th>最近活跃</th><th class="right">${manage ? "操作" : ""}</th></tr></thead>
@@ -795,15 +804,21 @@ const PANELS = {
             ${items
               .map((m) => {
                 const self = m.id === ctx.user.id;
-                const lock = !manage || self;
+                const lock = !manage || self || !m.manageable;
+                // 只列出可授予的角色；当前角色即使不可授予也要显示出来
+                const roleOpts = Object.keys(ROLE_LABEL).filter((k) => k === m.role || assignable.includes(k));
                 return `
             <tr>
               <td><div style="display:flex;gap:10px;align-items:center">${avatar(m.display_name, m.avatar_hue, 30)}
                   <div><div class="admin-table__title" style="white-space:nowrap">${esc(m.display_name)}${self ? ' <span class="tag tag--sky">我</span>' : ""}</div>
                   <div class="small muted mono">@${esc(m.username)}${m.email ? ` · ${esc(m.email)}` : ""}</div></div></div></td>
-              <td><select class="select select--sm" data-role="${m.id}" ${lock ? "disabled" : ""}>
-                ${Object.entries(ROLE_LABEL).map(([k, v]) => `<option value="${k}" ${m.role === k ? "selected" : ""}>${v}</option>`).join("")}
-              </select></td>
+              <td>${
+                lock
+                  ? `${roleTag(m.role)}${manage && !self ? '<div class="small muted" style="margin-top:3px">🔒 需更高权限</div>' : ""}`
+                  : `<select class="select select--sm" data-role="${m.id}">
+                ${roleOpts.map((k) => `<option value="${k}" ${m.role === k ? "selected" : ""}>${ROLE_LABEL[k]}</option>`).join("")}
+              </select>`
+              }</td>
               <td><select class="select select--sm" data-status="${m.id}" ${lock ? "disabled" : ""}>
                 ${Object.entries(ACCOUNT_LABEL).map(([k, v]) => `<option value="${k}" ${m.status === k ? "selected" : ""}>${v}</option>`).join("")}
               </select></td>
@@ -812,7 +827,7 @@ const PANELS = {
               <td class="small muted" style="white-space:nowrap">☁ ${m.wall_count} · ✎ ${m.forum_count} · ✉ ${m.chat_count}</td>
               <td class="small muted">${m.last_seen_at ? esc(fromNow(m.last_seen_at)) : "—"}</td>
               <td class="right admin-actions">${
-                manage
+                manage && (self || m.manageable)
                   ? `<button class="btn btn--sm" data-geo="${m.id}">位置</button>
                      <button class="btn btn--sm" data-reset="${m.id}">重置口令</button>
                      ${self ? "" : `<button class="btn btn--sm btn--danger" data-del="${m.id}">移除</button>`}`
@@ -889,7 +904,7 @@ const PANELS = {
     });
     $("#m-role", panel).addEventListener("change", (evt) => { filters.role = evt.target.value; reload(); });
     $("#m-status", panel).addEventListener("change", (evt) => { filters.status = evt.target.value; reload(); });
-    $("#m-new", panel)?.addEventListener("click", () => openMemberCreator(reload));
+    $("#m-new", panel)?.addEventListener("click", () => openMemberCreator(reload, assignable));
     await reload();
   },
 
@@ -1007,7 +1022,7 @@ function bindClose(view) {
   view.querySelector("[data-close]").onclick = () => closeModal();
 }
 
-function openMemberCreator(onSaved) {
+function openMemberCreator(onSaved, assignable = ["member"]) {
   openModal(
     `<h2>新建成员</h2>
      <p class="modal__sub">关闭公开注册时，这是开通账号的唯一入口。</p>
@@ -1019,7 +1034,7 @@ function openMemberCreator(onSaved) {
        <div class="form-row">
          <div class="field"><label for="n-pass">初始口令（至少 8 位）</label><input class="input" id="n-pass" type="text" autocomplete="off" /></div>
          <div class="field"><label for="n-role">角色</label>
-           <select class="select" id="n-role">${Object.entries(ROLE_LABEL).reverse().map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></div>
+           <select class="select" id="n-role">${assignable.map((k) => `<option value="${k}">${ROLE_LABEL[k] || k}</option>`).join("")}</select></div>
        </div>
        <div class="field"><label for="n-email">邮箱（可选）</label><input class="input" id="n-email" type="email" /></div>
      </div>

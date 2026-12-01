@@ -60,7 +60,7 @@ function paintUser() {
     <button class="icon-btn" id="user-menu" style="width:auto;padding:0 6px 0 3px;gap:7px;display:inline-flex;align-items:center;border-radius:999px"
             title="${esc(u.display_name)}">
       ${avatar(u.display_name, u.avatar_hue, 26)}
-      ${u.role !== "member" ? `<span style="font-size:10px;font-weight:700;letter-spacing:.1em;padding-right:8px" class="grad-text">${u.role === "admin" ? "ADMIN" : "MOD"}</span>` : '<span style="width:6px"></span>'}
+      ${u.role !== "member" ? `<span style="font-size:10px;font-weight:700;letter-spacing:.1em;padding-right:8px" class="grad-text">${{ superadmin: "SUPER", admin: "ADMIN" }[u.role] || "MOD"}</span>` : '<span style="width:6px"></span>'}
     </button>`;
   document.getElementById("user-menu").onclick = () => openUserMenu();
 }
@@ -71,7 +71,7 @@ function openUserMenu() {
     `<div style="display:flex;gap:14px;align-items:center;margin-bottom:20px">
        ${avatar(u.display_name, u.avatar_hue, 52)}
        <div><h2 style="margin:0">${esc(u.display_name)}</h2>
-       <p class="modal__sub" style="margin:2px 0 0">@${esc(u.username)} · ${{ admin: "管理员", moderator: "版主" }[u.role] || "成员"}${u.status === "muted" ? " · 已禁言" : ""}</p></div>
+       <p class="modal__sub" style="margin:2px 0 0">@${esc(u.username)} · ${{ superadmin: "超级管理员", admin: "管理员", moderator: "版主" }[u.role] || "成员"}${u.status === "muted" ? " · 已禁言" : ""}</p></div>
      </div>
      <div style="display:flex;flex-direction:column;gap:8px">
        ${can(u, "console") ? '<a class="btn btn--primary" href="#/admin" data-close>管理台 · Console</a>' : ""}

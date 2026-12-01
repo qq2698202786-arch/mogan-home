@@ -2394,6 +2394,17 @@ a.admin-table__title:hover { color: var(--sky); }
 .setting-row__label { font-weight: 600; font-size: 14px; }
 .perm-matrix th:not(:first-child), .perm-matrix td:not(:first-child) { text-align: center; }
 .perm-yes { color: var(--bamboo); font-weight: 700; }
+.role-tag {
+  display: inline-flex; align-items: center; gap: 2px; white-space: nowrap;
+  font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 999px;
+  background: rgba(127, 127, 127, .14); color: var(--ink-2);
+}
+.role-tag--superadmin {
+  background: linear-gradient(120deg, #f5c86a, #e88a5a); color: #3a2208;
+  box-shadow: 0 1px 6px rgba(232, 138, 90, .35);
+}
+.role-tag--admin { background: var(--sky-soft); color: var(--sky); }
+.role-tag--moderator { background: var(--bamboo-soft); color: var(--bamboo); }
 .perm-no { color: var(--ink-4); }
 
 /* ── 17. 响应式 ──────────────────────────────────────────────────────── */

@@ -10,8 +10,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from ..db import dump_json, get_db, insert, load_json, query_all, query_one
 from ..events import emit
 from ..models import UpdateIn
-from ..security import current_user, iso, now_utc, require_admin
+from ..security import current_user, has_perm, iso, now_utc, require_perm
 from ..services import audit
+
+_manage = require_perm("updates.manage")
 
 router = APIRouter(prefix="/api/updates", tags=["updates"])
 
@@ -44,7 +46,7 @@ def list_updates(
     user: dict | None = Depends(current_user),
 ) -> dict:
     """公开列表默认只返回已发布；管理员可带 include_drafts 查看草稿。"""
-    can_see_drafts = bool(user and user["role"] == "admin" and include_drafts)
+    can_see_drafts = bool(has_perm(user, "updates.manage") and include_drafts)
     where = [] if can_see_drafts else ["u.status = 'published'"]
     params: list = []
     if tag:
@@ -71,7 +73,7 @@ def get_update(slug: str) -> dict:
 
 
 @router.post("", status_code=201)
-async def create_update(payload: UpdateIn, admin: dict = Depends(require_admin)) -> dict:
+async def create_update(payload: UpdateIn, admin: dict = Depends(_manage)) -> dict:
     slug = payload.slug or _slugify(payload.title)
     now = iso(now_utc())
     published_at = now if payload.status == "published" else None
@@ -108,7 +110,7 @@ async def create_update(payload: UpdateIn, admin: dict = Depends(require_admin))
 
 @router.patch("/{update_id}")
 async def update_update(
-    update_id: int, payload: UpdateIn, admin: dict = Depends(require_admin)
+    update_id: int, payload: UpdateIn, admin: dict = Depends(_manage)
 ) -> dict:
     now = iso(now_utc())
     with get_db() as conn:
@@ -143,7 +145,7 @@ async def update_update(
 
 
 @router.delete("/{update_id}")
-def delete_update(update_id: int, admin: dict = Depends(require_admin)) -> dict:
+def delete_update(update_id: int, admin: dict = Depends(_manage)) -> dict:
     with get_db() as conn:
         changed = conn.execute("DELETE FROM updates WHERE id = ?", (update_id,)).rowcount
         if changed:

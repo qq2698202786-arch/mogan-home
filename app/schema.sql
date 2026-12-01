@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS users (
     display_name  TEXT    NOT NULL,
     email         TEXT,
     password_hash TEXT    NOT NULL,
-    role          TEXT    NOT NULL DEFAULT 'member',   -- member | moderator | admin
+    role          TEXT    NOT NULL DEFAULT 'member',   -- member | moderator | admin | superadmin
     status        TEXT    NOT NULL DEFAULT 'active',   -- active | muted | banned
     avatar_hue    INTEGER NOT NULL DEFAULT 0,
     bio           TEXT,

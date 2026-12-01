@@ -131,7 +131,7 @@ def seed(admin: str, password: str, demo_users: bool, categories_only: bool) -> 
             admin_id = insert(
                 conn,
                 """INSERT INTO users (username, display_name, password_hash, role, avatar_hue, bio, created_at)
-                   VALUES (?,?,?,'admin',168,?,?)""",
+                   VALUES (?,?,?,'superadmin',168,?,?)""",
                 (admin, "管理员", hash_password(password), "门户维护者", now),
             )
             # 不回显口令：容器里 seed 由 bootstrap 调用，口令来自环境变量，打印出来就进了日志

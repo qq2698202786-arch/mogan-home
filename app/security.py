@@ -133,18 +133,16 @@ def require_user(request: Request) -> dict:
     return user
 
 
-def require_admin(user: dict = Depends(require_user)) -> dict:
-    if user["role"] != "admin":
-        raise HTTPException(status_code=403, detail="需要管理员权限")
-    return user
-
-
 # ── 角色与权限 ───────────────────────────────────────────────────────────
 #
 # 角色是权限的集合，接口只检查"权限"而不检查"角色名"。这样新增一个
 # 角色（例如只管广播的运营）只需要改这张表，不需要逐个接口找 if。
 
-ROLES = ("member", "moderator", "admin")
+ROLES = ("member", "moderator", "admin", "superadmin")
+
+#: 角色的高低。管理成员时只能处置比自己低的角色、只能授予比自己低的角色；
+#: 持有 admins.manage（超级管理员）不受此限，但系统至少保留一名超级管理员。
+ROLE_RANK = {"member": 0, "moderator": 1, "admin": 2, "superadmin": 3}
 
 PERMISSIONS: dict[str, str] = {
     "console": "进入管理台",
@@ -154,17 +152,39 @@ PERMISSIONS: dict[str, str] = {
     "updates.manage": "发布与编辑产品动态",
     "forum.manage": "管理论坛分类",
     "broadcast.manage": "发送广播、配置投递通道",
+    "channels.manage": "配置广播投递通道（含 Webhook 地址与密钥）",
     "settings.manage": "修改站点开关",
+    "admins.manage": "任免管理员 / 超级管理员，处置其他管理员账号",
     "audit.view": "查看操作日志",
 }
+
+#: 只有超级管理员持有的权限：站点级配置、密钥、以及"管理管理员"
+SUPER_ONLY = frozenset({"channels.manage", "settings.manage", "admins.manage"})
 
 ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
     "member": frozenset(),
     "moderator": frozenset({"console", "content.moderate", "members.view", "audit.view"}),
-    "admin": frozenset(PERMISSIONS),
+    "admin": frozenset(PERMISSIONS) - SUPER_ONLY,
+    "superadmin": frozenset(PERMISSIONS),
 }
 
-ROLE_LABELS = {"member": "成员", "moderator": "版主", "admin": "管理员"}
+ROLE_LABELS = {"member": "成员", "moderator": "版主", "admin": "管理员", "superadmin": "超级管理员"}
+
+
+def role_rank(role: str | None) -> int:
+    return ROLE_RANK.get(role or "", -1)
+
+
+def can_manage_role(actor: dict, role: str | None) -> bool:
+    """actor 能否处置（改资料 / 状态 / 口令 / 删除）一名角色为 role 的成员。"""
+    if has_perm(actor, "admins.manage"):
+        return True
+    return has_perm(actor, "members.manage") and role_rank(role) < role_rank(actor.get("role"))
+
+
+def assignable_roles(actor: dict) -> list[str]:
+    """actor 可以授予的角色（从低到高）。"""
+    return [r for r in ROLES if can_manage_role(actor, r)]
 
 
 def permissions_for(role: str | None) -> frozenset[str]:

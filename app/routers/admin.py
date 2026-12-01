@@ -12,7 +12,9 @@
 自我锁定防护（全部在服务端，前端只是隐藏按钮）：
   · 不能修改自己的角色与状态，不能删除自己；
   · 系统里至少保留一名**未停用**的管理员；
-  · 版主只能处置普通成员，不能动管理员与其他版主。
+  · 角色分级 成员 < 版主 < 管理员 < 超级管理员：只能处置、授予比自己低的
+    角色；超级管理员（admins.manage）不受此限；
+  · 系统里至少保留一名**未停用**的超级管理员。
 """
 
 from __future__ import annotations
@@ -35,6 +37,8 @@ from ..security import (
     PERMISSIONS,
     ROLE_LABELS,
     ROLE_PERMISSIONS,
+    assignable_roles,
+    can_manage_role,
     hash_password,
     iso,
     now_utc,
@@ -63,6 +67,7 @@ def overview(actor: dict = Depends(_console)) -> dict:
             conn,
             """SELECT
                  (SELECT COUNT(*) FROM users) AS members,
+                 (SELECT COUNT(*) FROM users WHERE role = 'superadmin') AS superadmins,
                  (SELECT COUNT(*) FROM users WHERE role = 'admin') AS admins,
                  (SELECT COUNT(*) FROM users WHERE role = 'moderator') AS moderators,
                  (SELECT COUNT(*) FROM users WHERE status = 'muted') AS muted,
@@ -126,6 +131,7 @@ def roles(actor: dict = Depends(_console)) -> dict:
             for key, perms in ROLE_PERMISSIONS.items()
         ],
         "mine": sorted(_perms(actor)),
+        "assignable": assignable_roles(actor),
     }
 
 
@@ -162,24 +168,40 @@ def members(
              FROM users"""
     if where:
         sql += " WHERE " + " AND ".join(where)
-    sql += " ORDER BY CASE role WHEN 'admin' THEN 0 WHEN 'moderator' THEN 1 ELSE 2 END, id"
+    sql += """ ORDER BY CASE role WHEN 'superadmin' THEN 0 WHEN 'admin' THEN 1
+                               WHEN 'moderator' THEN 2 ELSE 3 END, id"""
     with get_db() as conn:
         rows = query_all(conn, sql, tuple(params))
-    return {"items": rows}
+    for row in rows:
+        # 前端据此锁定下拉框；真正的校验仍在 PATCH / DELETE 里
+        row["manageable"] = row["id"] != actor["id"] and can_manage_role(actor, row["role"])
+    return {"items": rows, "assignable": assignable_roles(actor)}
 
 
-def _active_admins(conn, excluding: int | None = None) -> int:
+def _active_supers(conn, excluding: int | None = None) -> int:
     row = query_one(
         conn,
-        "SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND status <> 'banned' AND id <> ?",
+        """SELECT COUNT(*) AS n FROM users
+           WHERE role = 'superadmin' AND status <> 'banned' AND id <> ?""",
         (excluding or 0,),
     )
     return int(row["n"]) if row else 0
 
 
+def _guard_target(actor: dict, target: dict) -> None:
+    if not can_manage_role(actor, target["role"]):
+        raise HTTPException(403, "只能管理比自己角色低的成员；管理员账号由超级管理员管理")
+
+
+def _guard_grant(actor: dict, role: str) -> None:
+    if role not in assignable_roles(actor):
+        raise HTTPException(403, f"无权授予「{ROLE_LABELS.get(role, role)}」角色")
+
+
 @router.post("/members", status_code=201)
 def create_member(payload: MemberCreateIn, actor: dict = Depends(_members_manage)) -> dict:
     """管理员直接开通账号（关闭公开注册时的唯一入口）。"""
+    _guard_grant(actor, payload.role)
     try:
         pwd_hash = hash_password(payload.password)
     except ValueError as exc:
@@ -220,7 +242,8 @@ def update_member(
 
     护栏，缺一不可：
       1. 不能修改自己的角色与状态（防止手滑把自己锁在外面）；
-      2. 系统里至少要保留一名未停用的管理员（防止无人可管）。
+      2. 只能处置比自己低的角色、只能授予比自己低的角色（超级管理员除外）；
+      3. 系统里至少要保留一名未停用的超级管理员（防止无人可管）。
     """
     with get_db() as conn:
         target = query_one(
@@ -233,12 +256,17 @@ def update_member(
             raise HTTPException(400, "不能修改自己的角色")
         if is_self and payload.status is not None and payload.status != target["status"]:
             raise HTTPException(400, "不能修改自己的账号状态")
+        if not is_self:
+            _guard_target(actor, target)
+        if payload.role is not None and payload.role != target["role"]:
+            _guard_grant(actor, payload.role)
 
-        losing_admin = target["role"] == "admin" and (
-            (payload.role is not None and payload.role != "admin") or payload.status == "banned"
+        losing_super = target["role"] == "superadmin" and (
+            (payload.role is not None and payload.role != "superadmin")
+            or payload.status == "banned"
         )
-        if losing_admin and _active_admins(conn, excluding=user_id) < 1:
-            raise HTTPException(400, "至少要保留一名管理员")
+        if losing_super and _active_supers(conn, excluding=user_id) < 1:
+            raise HTTPException(400, "至少要保留一名超级管理员")
 
         changes = []
         if payload.role is not None and payload.role != target["role"]:
@@ -270,9 +298,11 @@ def reset_password(user_id: int, actor: dict = Depends(_members_manage)) -> dict
     """生成一次性临时口令并返回（只显示这一次），同时注销该成员全部会话。"""
     temp = secrets.token_urlsafe(9)
     with get_db() as conn:
-        target = query_one(conn, "SELECT username FROM users WHERE id = ?", (user_id,))
+        target = query_one(conn, "SELECT username, role FROM users WHERE id = ?", (user_id,))
         if target is None:
             raise HTTPException(404, "成员不存在")
+        if user_id != actor["id"]:
+            _guard_target(actor, target)
         conn.execute(
             "UPDATE users SET password_hash = ? WHERE id = ?", (hash_password(temp), user_id)
         )
@@ -287,9 +317,11 @@ def reset_password(user_id: int, actor: dict = Depends(_members_manage)) -> dict
 def set_member_geo(user_id: int, payload: GeoIn, actor: dict = Depends(_members_manage)) -> dict:
     """手工校正地图位置（例如走 VPN 的外派同事）。清空则回到按 IP 解析。"""
     with get_db() as conn:
-        target = query_one(conn, "SELECT username FROM users WHERE id = ?", (user_id,))
+        target = query_one(conn, "SELECT username, role FROM users WHERE id = ?", (user_id,))
     if target is None:
         raise HTTPException(404, "成员不存在")
+    if user_id != actor["id"]:
+        _guard_target(actor, target)
     geo.set_manual(user_id, payload.lat, payload.lon, payload.city)
     audit.record(
         actor,
@@ -311,8 +343,9 @@ def delete_member(user_id: int, actor: dict = Depends(_members_manage)) -> dict:
         target = query_one(conn, "SELECT username, role FROM users WHERE id = ?", (user_id,))
         if target is None:
             raise HTTPException(404, "成员不存在")
-        if target["role"] == "admin" and _active_admins(conn, excluding=user_id) < 1:
-            raise HTTPException(400, "至少要保留一名管理员")
+        _guard_target(actor, target)
+        if target["role"] == "superadmin" and _active_supers(conn, excluding=user_id) < 1:
+            raise HTTPException(400, "至少要保留一名超级管理员")
         conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
         audit.record(actor, "member.delete", f"user:{user_id}", target["username"], conn=conn)
     return {"ok": True}
