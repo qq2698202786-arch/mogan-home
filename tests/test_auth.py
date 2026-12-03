@@ -111,3 +111,64 @@ def test_expired_session_is_rejected(client, as_user, monkeypatch):
     # 过期会话应被顺手清理
     with get_db() as conn:
         assert query_one(conn, "SELECT COUNT(*) AS n FROM sessions")["n"] == 0
+
+
+# ── 个人中心：资料与头像 ─────────────────────────────────────────────────
+
+
+def test_profile_update_changes_display_name_and_bio(client, as_user):
+    as_user("ivan")
+    res = client.patch("/api/auth/profile", json={"display_name": "伊万", "bio": "写代码的"})
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["display_name"] == "伊万"
+    assert body["bio"] == "写代码的"
+
+    me = client.get("/api/auth/me").json()
+    assert me["display_name"] == "伊万"
+    # 登录名是锚点，不随显示名变化
+    assert me["username"] == "ivan"
+
+
+def test_profile_rejects_blank_name_and_anonymous(client, as_user):
+    assert client.patch("/api/auth/profile", json={"display_name": "谁"}).status_code == 401
+
+    as_user("judy")
+    assert client.patch("/api/auth/profile", json={"display_name": "   "}).status_code == 400
+    assert client.patch("/api/auth/profile", json={}).status_code == 400
+
+
+def test_avatar_upload_replace_and_remove(client, as_user):
+    as_user("kate")
+    png = b"\x89PNG\r\n\x1a\n" + b"0" * 32
+    res = client.post("/api/auth/avatar", files={"file": ("a.png", png, "image/png")})
+    assert res.status_code == 200, res.text
+    url = res.json()["avatar_url"]
+    assert url.startswith("/media/")
+    assert client.get(url).status_code == 200
+
+    # 换一张：旧文件应被删除，地址随之变化
+    res2 = client.post("/api/auth/avatar", files={"file": ("b.png", png + b"1", "image/png")})
+    assert res2.status_code == 200
+    assert res2.json()["avatar_url"] != url
+    assert client.get(url).status_code == 404
+
+    # 移除：回到首字头像
+    res3 = client.delete("/api/auth/avatar")
+    assert res3.status_code == 200
+    assert res3.json()["avatar_url"] is None
+
+
+def test_avatar_rejects_non_image(client, as_user):
+    as_user("liam")
+    svg = client.post("/api/auth/avatar", files={"file": ("x.svg", b"<svg/>", "image/svg+xml")})
+    assert svg.status_code == 415
+    txt = client.post("/api/auth/avatar", files={"file": ("x.txt", b"hello", "text/plain")})
+    assert txt.status_code == 415
+
+
+def test_members_list_exposes_avatar_url_not_file(client, as_user):
+    as_user("mona")
+    items = client.get("/api/auth/members").json()
+    assert items and "avatar_file" not in items[0]
+    assert items[0]["avatar_url"] is None

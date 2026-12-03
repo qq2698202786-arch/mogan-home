@@ -61,7 +61,7 @@ function cloudContent(p) {
   return `
     <div class="cloud__inner">
       <div class="cloud__body">
-        <div class="cloud__who">${avatar(name, hue, 18)}<span>${esc(name)}</span>${p.mood ? `<span>· ${esc(p.mood)}</span>` : ""}</div>
+        <div class="cloud__who">${avatar(name, hue, 18, p.avatar_url)}<span>${esc(name)}</span>${p.mood ? `<span>· ${esc(p.mood)}</span>` : ""}</div>
         ${media}
         ${text || (media ? "" : '<div class="cloud__text">…</div>')}
         <div class="cloud__meta">

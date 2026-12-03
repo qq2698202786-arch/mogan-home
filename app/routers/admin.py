@@ -159,7 +159,7 @@ def members(
     if status:
         where.append("status = ?")
         params.append(status)
-    sql = """SELECT id, username, display_name, role, status, email, avatar_hue,
+    sql = """SELECT id, username, display_name, role, status, email, avatar_hue, avatar_file,
                     created_at, last_seen_at,
                     last_ip, geo_lat, geo_lon, geo_city, geo_country, geo_source,
                     (SELECT COUNT(*) FROM wall_posts w WHERE w.author_id = users.id) AS wall_count,
@@ -178,6 +178,8 @@ def members(
     for row in rows:
         # 前端据此锁定下拉框；真正的校验仍在 PATCH / DELETE 里
         row["manageable"] = row["id"] != actor["id"] and can_manage_role(actor, row["role"])
+        avatar_file = row.pop("avatar_file", None)
+        row["avatar_url"] = f"/media/{avatar_file}" if avatar_file else None
     return {"items": rows, "assignable": assignable_roles(actor)}
 
 

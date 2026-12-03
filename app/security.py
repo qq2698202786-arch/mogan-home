@@ -86,8 +86,8 @@ def resolve_session(token: str | None) -> dict | None:
     with get_db() as conn:
         row = query_one(
             conn,
-            """SELECT u.id, u.username, u.display_name, u.role, u.status, u.avatar_hue, u.bio,
-                      s.expires_at
+            """SELECT u.id, u.username, u.display_name, u.role, u.status, u.avatar_hue,
+                      u.avatar_file, u.bio, s.expires_at
                FROM sessions s JOIN users u ON u.id = s.user_id
                WHERE s.token_hash = ?""",
             (_token_hash(token),),

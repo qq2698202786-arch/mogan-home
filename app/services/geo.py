@@ -257,7 +257,7 @@ def people(limit: int = 300) -> list[dict[str, Any]]:
     with get_db() as conn:
         rows = query_all(
             conn,
-            """SELECT u.id, u.display_name, u.avatar_hue, u.role, u.last_seen_at,
+            """SELECT u.id, u.display_name, u.avatar_hue, u.avatar_file, u.role, u.last_seen_at,
                       u.geo_lat, u.geo_lon, u.geo_city, u.geo_country,
                       m.body AS last_body, m.created_at AS last_at, m.source AS last_source
                FROM users u
@@ -274,6 +274,7 @@ def people(limit: int = 300) -> list[dict[str, Any]]:
             "id": r["id"],
             "display_name": r["display_name"],
             "avatar_hue": r["avatar_hue"],
+            "avatar_url": f"/media/{r['avatar_file']}" if r["avatar_file"] else None,
             "role": r["role"],
             "last_seen_at": r["last_seen_at"],
             "geo": shape(r),

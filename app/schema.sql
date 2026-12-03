@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS users (
     role          TEXT    NOT NULL DEFAULT 'member',   -- member | moderator | admin | superadmin
     status        TEXT    NOT NULL DEFAULT 'active',   -- active | muted | banned
     avatar_hue    INTEGER NOT NULL DEFAULT 0,
+    avatar_file   TEXT,                               -- 自定义头像文件名（data/media 下）；空表示用首字头像
     bio           TEXT,
     created_at    TEXT    NOT NULL,
     last_seen_at  TEXT,

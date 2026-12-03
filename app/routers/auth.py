@@ -4,10 +4,19 @@ from __future__ import annotations
 
 import secrets
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    HTTPException,
+    Request,
+    Response,
+    UploadFile,
+)
 
 from ..db import get_db, insert, query_one
-from ..models import LoginIn, RegisterIn, UserOut
+from ..models import LoginIn, ProfileIn, RegisterIn, UserOut
 from ..security import (
     COOKIE_NAME,
     clear_session_cookie,
@@ -25,8 +34,17 @@ from ..security import (
     verify_password,
 )
 from ..services import geo, sitecfg
+from ..services import media as media_service
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
+
+#: 头像只收位图，刻意不支持 SVG（可内嵌脚本，同源打开等于存储型 XSS）
+AVATAR_TYPES = frozenset({"image/jpeg", "image/png", "image/webp", "image/gif"})
+AVATAR_MAX_MB = 5
+
+
+def _avatar_url(filename: str | None) -> str | None:
+    return f"/media/{filename}" if filename else None
 
 
 def _to_out(row: dict) -> UserOut:
@@ -36,6 +54,7 @@ def _to_out(row: dict) -> UserOut:
         display_name=row["display_name"],
         role=row["role"],
         avatar_hue=row["avatar_hue"],
+        avatar_url=_avatar_url(row.get("avatar_file")),
         bio=row.get("bio"),
         status=row.get("status") or "active",
         permissions=sorted(permissions_for(row["role"])),
@@ -112,6 +131,60 @@ def me(request: Request):
     return _to_out(user) if user else None
 
 
+@router.patch("/profile", response_model=UserOut)
+def update_profile(payload: ProfileIn, user: dict = Depends(require_user)) -> UserOut:
+    """个人中心：改自己的显示名与签名。
+
+    登录名（username）不开放修改：它是终端登录、会话与历史内容的锚点，
+    改名只会带来“旧消息找不到人”的问题；显示名才是给人看的那一个。
+    """
+    if payload.display_name is None and payload.bio is None:
+        raise HTTPException(400, "请至少修改一项")
+    with get_db() as conn:
+        row = query_one(conn, "SELECT * FROM users WHERE id = ?", (user["id"],))
+        if row is None:
+            raise HTTPException(404, "账号不存在")
+        name = row["display_name"] if payload.display_name is None else payload.display_name.strip()
+        if not name:
+            raise HTTPException(400, "显示名不能为空")
+        bio = row.get("bio") if payload.bio is None else (payload.bio.strip() or None)
+        conn.execute(
+            "UPDATE users SET display_name = ?, bio = ? WHERE id = ?",
+            (name, bio, user["id"]),
+        )
+        row = query_one(conn, "SELECT * FROM users WHERE id = ?", (user["id"],))
+    return _to_out(row or {})
+
+
+@router.post("/avatar", response_model=UserOut)
+async def upload_avatar(
+    file: UploadFile = File(...), user: dict = Depends(require_user)
+) -> UserOut:
+    """上传自定义头像：落盘用随机名（旧文件随即删除），库里只存文件名。"""
+    declared = (file.content_type or "").split(";")[0].strip().lower()
+    if declared not in AVATAR_TYPES:
+        raise HTTPException(415, "头像只支持 JPG / PNG / WebP / GIF")
+    saved = await media_service.save_upload(file, max_mb=AVATAR_MAX_MB)
+    with get_db() as conn:
+        old = query_one(conn, "SELECT avatar_file FROM users WHERE id = ?", (user["id"],))
+        conn.execute("UPDATE users SET avatar_file = ? WHERE id = ?", (saved.filename, user["id"]))
+        row = query_one(conn, "SELECT * FROM users WHERE id = ?", (user["id"],))
+    # 事务提交后再删旧图，避免数据库回滚后头像文件已丢
+    media_service.remove((old or {}).get("avatar_file"))
+    return _to_out(row or {})
+
+
+@router.delete("/avatar", response_model=UserOut)
+def delete_avatar(user: dict = Depends(require_user)) -> UserOut:
+    """恢复默认的首字头像。"""
+    with get_db() as conn:
+        old = query_one(conn, "SELECT avatar_file FROM users WHERE id = ?", (user["id"],))
+        conn.execute("UPDATE users SET avatar_file = NULL WHERE id = ?", (user["id"],))
+        row = query_one(conn, "SELECT * FROM users WHERE id = ?", (user["id"],))
+    media_service.remove((old or {}).get("avatar_file"))
+    return _to_out(row or {})
+
+
 @router.post("/password")
 def change_password(
     payload: dict,
@@ -140,13 +213,18 @@ def members() -> list[dict]:
     """团队成员列表（用于"关于"页展示，不含敏感字段；已停用的账号不展示）。"""
     with get_db() as conn:
         rows = conn.execute(
-            """SELECT id, display_name, role, avatar_hue, bio, last_seen_at, geo_city
+            """SELECT id, display_name, role, avatar_hue, avatar_file, bio, last_seen_at, geo_city
                FROM users WHERE status <> 'banned'
                ORDER BY CASE role WHEN 'superadmin' THEN 0 WHEN 'admin' THEN 1
                                    WHEN 'moderator' THEN 2 ELSE 3 END, id
                LIMIT 200"""
         ).fetchall()
-    return [dict(r) for r in rows]
+    out = []
+    for r in rows:
+        item = dict(r)
+        item["avatar_url"] = _avatar_url(item.pop("avatar_file", None))
+        out.append(item)
+    return out
 
 
 @router.get("/session-check")

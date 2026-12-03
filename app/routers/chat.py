@@ -87,6 +87,9 @@ async def chat_socket(websocket: WebSocket) -> None:
                 "id": user["id"],
                 "display_name": user["display_name"],
                 "avatar_hue": user["avatar_hue"],
+                "avatar_url": (
+                    f"/media/{user['avatar_file']}" if user.get("avatar_file") else None
+                ),
                 "geo": location,
             },
         )

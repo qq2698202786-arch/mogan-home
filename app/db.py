@@ -51,6 +51,7 @@ def get_db(path: Path | str | None = None) -> Iterator[sqlite3.Connection]:
 #: 只允许"加列 + 默认值"这种向后兼容的变更；改类型、删列请写一次性脚本。
 ADDED_COLUMNS: list[tuple[str, str, str]] = [
     ("users", "status", "TEXT NOT NULL DEFAULT 'active'"),
+    ("users", "avatar_file", "TEXT"),
     ("users", "last_ip", "TEXT"),
     ("users", "geo_lat", "REAL"),
     ("users", "geo_lon", "REAL"),

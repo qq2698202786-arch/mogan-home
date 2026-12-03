@@ -40,12 +40,21 @@ class LoginIn(BaseModel):
     password: str
 
 
+class ProfileIn(BaseModel):
+    """个人中心：修改自己的显示名与签名。用户名是登录标识，不在此修改。"""
+
+    display_name: str | None = Field(default=None, min_length=1, max_length=32)
+    bio: str | None = Field(default=None, max_length=200)
+
+
 class UserOut(BaseModel):
     id: int
     username: str
     display_name: str
     role: str
     avatar_hue: int
+    #: 自定义头像地址（/media/<文件名>）；为空时前端用显示名首字生成头像
+    avatar_url: str | None = None
     bio: str | None = None
     status: str = "active"
     #: 前端据此决定显示哪些管理入口；真正的校验始终在服务端

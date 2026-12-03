@@ -11,6 +11,14 @@ from ..services import audit
 
 _moderator = require_perm("content.moderate")
 
+
+def _shape(row: dict) -> dict:
+    """把库里的头像文件名换成可直接用于 <img> 的地址。"""
+    avatar_file = row.pop("avatar_file", None)
+    row["avatar_url"] = f"/media/{avatar_file}" if avatar_file else None
+    return row
+
+
 router = APIRouter(prefix="/api/forum", tags=["forum"])
 
 
@@ -42,7 +50,7 @@ def threads(
         where.append("(t.title LIKE ? OR t.body LIKE ?)")
         params.extend([f"%{q}%", f"%{q}%"])
     sql = """SELECT t.*, c.slug AS category_slug, c.name AS category_name,
-                    u.display_name AS author_name, u.avatar_hue
+                    u.display_name AS author_name, u.avatar_hue, u.avatar_file
              FROM forum_threads t
              JOIN forum_categories c ON c.id = t.category_id
              LEFT JOIN users u ON u.id = t.author_id"""
@@ -52,7 +60,7 @@ def threads(
     params.append(limit)
     with get_db() as conn:
         rows = query_all(conn, sql, tuple(params))
-    return {"items": rows}
+    return {"items": [_shape(r) for r in rows]}
 
 
 @router.get("/threads/{thread_id}")
@@ -61,7 +69,7 @@ def thread_detail(thread_id: int) -> dict:
         thread = query_one(
             conn,
             """SELECT t.*, c.slug AS category_slug, c.name AS category_name,
-                      u.display_name AS author_name, u.avatar_hue
+                      u.display_name AS author_name, u.avatar_hue, u.avatar_file
                FROM forum_threads t
                JOIN forum_categories c ON c.id = t.category_id
                LEFT JOIN users u ON u.id = t.author_id
@@ -73,13 +81,13 @@ def thread_detail(thread_id: int) -> dict:
         conn.execute("UPDATE forum_threads SET views = views + 1 WHERE id = ?", (thread_id,))
         replies = query_all(
             conn,
-            """SELECT r.*, u.display_name AS author_name, u.avatar_hue
+            """SELECT r.*, u.display_name AS author_name, u.avatar_hue, u.avatar_file
                FROM forum_replies r LEFT JOIN users u ON u.id = r.author_id
                WHERE r.thread_id = ? ORDER BY r.id ASC""",
             (thread_id,),
         )
     thread["views"] = int(thread["views"]) + 1
-    return {"thread": thread, "replies": replies}
+    return {"thread": _shape(thread), "replies": [_shape(r) for r in replies]}
 
 
 @router.post("/threads", status_code=201)
@@ -124,11 +132,11 @@ def create_reply(thread_id: int, payload: ReplyIn, user: dict = Depends(require_
         )
         row = query_one(
             conn,
-            """SELECT r.*, u.display_name AS author_name, u.avatar_hue
+            """SELECT r.*, u.display_name AS author_name, u.avatar_hue, u.avatar_file
                FROM forum_replies r LEFT JOIN users u ON u.id = r.author_id WHERE r.id = ?""",
             (new_id,),
         )
-    return row or {}
+    return _shape(row or {})
 
 
 @router.post("/threads/{thread_id}/pin")

@@ -75,7 +75,7 @@ export async function renderAdmin(root, _params, ctx) {
         <p>内容审核、页面内容、成员权限、站点开关与操作日志。所有操作即时生效，并记录在日志中。</p>
         <p class="small muted" style="margin-top:6px">你的身份：${roleTag(ctx.user.role)} ${esc(ROLE_SCOPE[ctx.user.role] || "")}</p>
       </div>
-      <span class="pill">${avatar(ctx.user.display_name, ctx.user.avatar_hue, 20)} @${esc(ctx.user.username)} · ${ROLE_LABEL[ctx.user.role]}</span>
+      <span class="pill">${avatar(ctx.user.display_name, ctx.user.avatar_hue, 20, ctx.user.avatar_url)} @${esc(ctx.user.username)} · ${ROLE_LABEL[ctx.user.role]}</span>
     </div>
     <div class="admin-layout">
       <nav class="admin-tabs" id="admin-tabs">
@@ -814,7 +814,7 @@ const PANELS = {
                 const roleOpts = Object.keys(ROLE_LABEL).filter((k) => k === m.role || assignable.includes(k));
                 return `
             <tr>
-              <td><div style="display:flex;gap:10px;align-items:center">${avatar(m.display_name, m.avatar_hue, 30)}
+              <td><div style="display:flex;gap:10px;align-items:center">${avatar(m.display_name, m.avatar_hue, 30, m.avatar_url)}
                   <div><div class="admin-table__title" style="white-space:nowrap">${esc(m.display_name)}${self ? ' <span class="tag tag--sky">我</span>' : ""}</div>
                   <div class="small muted mono">@${esc(m.username)}${m.email ? ` · ${esc(m.email)}` : ""}</div></div></div></td>
               <td>${
