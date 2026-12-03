@@ -132,23 +132,32 @@ def test_batch_moderation_and_audit(client, as_user):
 # ── 角色与权限 ───────────────────────────────────────────────────────────
 
 
-def test_moderator_can_moderate_but_not_manage(client, as_user, make_user):
+def test_moderator_moderates_inline_but_has_no_console(client, as_user, make_user):
     guest = client.post("/api/wall", json={"text": "待审", "guest_name": "客"}).json()
     make_user("victim")
     as_user("mod", role="moderator")
 
     me = client.get("/api/auth/me").json()
     assert "content.moderate" in me["permissions"]
-    assert "members.manage" not in me["permissions"]
+    # 管理台（console）只对管理员 / 超级管理员开放
+    assert "console" not in me["permissions"]
+    assert client.get("/api/admin/overview").status_code == 403
+    assert client.get("/api/admin/members").status_code == 403
+    assert client.get("/api/admin/audit").status_code == 403
+    assert client.get("/api/admin/wall").status_code == 403
 
-    assert client.get("/api/admin/overview").status_code == 200
+    # 前台就地审核仍然可用
     assert client.patch(f"/api/wall/{guest['id']}", json={"status": "approved"}).status_code == 200
-    # 能看成员，不能改成员 / 发动态 / 改设置
-    assert client.get("/api/admin/members").status_code == 200
     uid = _uid("victim")
     assert client.patch(f"/api/admin/members/{uid}", json={"status": "muted"}).status_code == 403
     assert client.post("/api/updates", json={"title": "t", "summary": "s"}).status_code == 403
     assert client.put("/api/admin/settings", json={"values": {}}).status_code == 403
+
+
+def test_admin_enters_console(client, as_user):
+    as_user("boss", role="admin")
+    assert client.get("/api/admin/overview").status_code == 200
+    assert client.get("/api/admin/wall").status_code == 200
 
 
 def test_member_has_no_console(client, as_user):

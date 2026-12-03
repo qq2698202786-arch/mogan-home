@@ -10,6 +10,7 @@ import { avatar, closeModal, esc, openModal, toast } from "./ui.js";
 import { c, hrefAttrs, imageUrl, list, loadContent, text } from "./content.js";
 import * as views from "./views.js";
 import { renderAdmin } from "./admin.js";
+import { openProfileCenter } from "./profile.js";
 
 // ── 状态 ────────────────────────────────────────────────────────────────
 const state = {
@@ -72,7 +73,7 @@ function paintOnline(count) {
 }
 
 function paintUser() {
-  // 管理入口只对有管理台权限的人（管理员 / 版主）出现；普通成员看不到这个导航项
+  // 管理入口只对管理员 / 超级管理员出现；版主与普通成员看不到这个导航项
   const adminLink = document.getElementById("nav-admin");
   if (adminLink) adminLink.hidden = !can(state.user, "console");
 
@@ -86,41 +87,24 @@ function paintUser() {
   slot.innerHTML = `
     <button class="icon-btn" id="user-menu" style="width:auto;padding:0 6px 0 3px;gap:7px;display:inline-flex;align-items:center;border-radius:999px"
             title="${esc(u.display_name)}">
-      ${avatar(u.display_name, u.avatar_hue, 26)}
+      ${avatar(u.display_name, u.avatar_hue, 26, u.avatar_url)}
       ${u.role !== "member" ? `<span style="font-size:10px;font-weight:700;letter-spacing:.1em;padding-right:8px" class="grad-text">${{ superadmin: "SUPER", admin: "ADMIN" }[u.role] || "MOD"}</span>` : '<span style="width:6px"></span>'}
     </button>`;
-  document.getElementById("user-menu").onclick = () => openUserMenu();
-}
-
-function openUserMenu() {
-  const u = state.user;
-  openModal(
-    `<div style="display:flex;gap:14px;align-items:center;margin-bottom:20px">
-       ${avatar(u.display_name, u.avatar_hue, 52)}
-       <div><h2 style="margin:0">${esc(u.display_name)}</h2>
-       <p class="modal__sub" style="margin:2px 0 0">@${esc(u.username)} · ${{ superadmin: "超级管理员", admin: "管理员", moderator: "版主" }[u.role] || "成员"}${u.status === "muted" ? " · 已禁言" : ""}</p></div>
-     </div>
-     <div style="display:flex;flex-direction:column;gap:8px">
-       ${can(u, "console") ? '<a class="btn btn--primary" href="#/admin" data-close>管理台 · Console</a>' : ""}
-       <a class="btn" href="#/about" data-close>团队成员</a>
-       <button class="btn" id="change-pwd">修改口令</button>
-       <button class="btn btn--danger" id="logout">退出登录</button>
-     </div>`,
-    {
-      onMount(view) {
-        view.querySelector("[data-close]")?.addEventListener("click", () => view.querySelector(".modal__close").click());
-        view.querySelector("#logout").addEventListener("click", async () => {
-          await api.logout().catch(() => {});
-          state.user = null;
-          paintUser();
-          view.querySelector(".modal__close").click();
-          toast("已退出");
-          route();
-        });
-        view.querySelector("#change-pwd").addEventListener("click", openPasswordForm);
+  document.getElementById("user-menu").onclick = () =>
+    openProfileCenter(state.user, {
+      onChange(user) {
+        state.user = user;
+        paintUser();
+        route();
       },
-    },
-  );
+      onChangePassword: openPasswordForm,
+      onLogout() {
+        state.user = null;
+        paintUser();
+        toast("已退出");
+        route();
+      },
+    });
 }
 
 function openPasswordForm() {

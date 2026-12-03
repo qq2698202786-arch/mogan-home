@@ -240,7 +240,7 @@ export async function renderHome(root, _params, ctx) {
                 .map(
                   (p) => `
           <a href="#/wall" style="display:flex;gap:10px;padding:11px 0;border-top:1px solid var(--line)">
-            ${avatar(p.user_name || p.guest_name || "访客", p.avatar_hue || 200, 26)}
+            ${avatar(p.user_name || p.guest_name || "访客", p.avatar_hue || 200, 26, p.avatar_url)}
             <div style="min-width:0">
               <div class="small" style="font-weight:600">${esc(p.user_name || p.guest_name || "访客")}
                 <span class="muted" style="font-weight:400">${p.kind !== "text" ? `· ${{ image: "照片", audio: "语音", video: "视频" }[p.kind]}` : ""}</span></div>
@@ -359,7 +359,7 @@ export async function renderWall(root, _params, ctx) {
 
       <section class="composer" id="wall-composer">
         <div class="composer__top">
-          ${avatar(ctx.user?.display_name || "客", ctx.user?.avatar_hue ?? 210, 38)}
+          ${avatar(ctx.user?.display_name || "客", ctx.user?.avatar_hue ?? 210, 38, ctx.user?.avatar_url)}
           <div style="flex:1;min-width:0">
             ${ctx.user ? "" : `<input class="input" id="wall-guest" placeholder="${text("wall.guest_placeholder")}" maxlength="24" style="margin-bottom:8px" />`}
             <textarea class="textarea" id="wall-text" placeholder="${text("wall.question")}" maxlength="600"></textarea>
@@ -472,7 +472,7 @@ export async function renderWall(root, _params, ctx) {
       <button class="board-item ${fresh.has(p.id) ? "board-item--new" : ""}" data-board="${p.id}" role="listitem"
               ${linked === p.id ? 'aria-current="true"' : ""}>
         ${rank ? `<span class="board-item__rank" data-rank="${rank}">${rank <= 3 ? ["🥇", "🥈", "🥉"][rank - 1] : rank}</span>` : ""}
-        ${avatar(sp.name, p.avatar_hue ?? 200, 30)}
+        ${avatar(sp.name, p.avatar_hue ?? 200, 30, p.avatar_url)}
         <span class="board-item__body">
           <span class="board-item__top">
             <b>${markText(sp.name, query)}</b>${sp.guest ? '<span class="tag">访客</span>' : ""}
@@ -501,7 +501,7 @@ export async function renderWall(root, _params, ctx) {
       const groups = new Map();
       for (const p of shown) {
         const sp = speakerOf(p);
-        if (!groups.has(sp.key)) groups.set(sp.key, { ...sp, hue: p.avatar_hue ?? 200, items: [], likes: 0 });
+        if (!groups.has(sp.key)) groups.set(sp.key, { ...sp, hue: p.avatar_hue ?? 200, url: p.avatar_url, items: [], likes: 0 });
         const g = groups.get(sp.key);
         g.items.push(p);
         g.likes += p.likes || 0;
@@ -514,7 +514,7 @@ export async function renderWall(root, _params, ctx) {
           (g, i) => `
         <details class="board-group" ${query || i < 4 ? "open" : ""}>
           <summary>
-            ${avatar(g.name, g.hue, 26)}
+            ${avatar(g.name, g.hue, 26, g.url)}
             <b>${markText(g.name, query)}</b>${g.guest ? '<span class="tag">访客</span>' : ""}
             <span class="board-group__meta">${g.items.length} 条 · ♥ ${g.likes}</span>
           </summary>
@@ -722,7 +722,7 @@ function wallCard(p) {
   return `
     <article class="wall-card" data-card="${p.id}">
       <div class="wall-card__head">
-        ${avatar(name, p.avatar_hue ?? 200, 26)}
+        ${avatar(name, p.avatar_hue ?? 200, 26, p.avatar_url)}
         <span class="wall-card__name">${esc(name)}</span>
         ${p.mood ? `<span class="tag">${esc(p.mood)}</span>` : ""}
         <span class="wall-card__time">${esc(fromNow(p.created_at))}</span>
@@ -769,7 +769,7 @@ function openCloud(p, ctx, actions, { onClose } = {}) {
   const moderator = can(ctx.user, "content.moderate");
   openModal(
     `<div style="display:flex;gap:12px;align-items:center;margin-bottom:16px">
-       ${avatar(name, p.avatar_hue ?? 200, 40)}
+       ${avatar(name, p.avatar_hue ?? 200, 40, p.avatar_url)}
        <div><div style="font-weight:650">${esc(name)}${p.guest_name ? ' <span class="tag">访客</span>' : ""}</div>
        <div class="small muted">${esc(fromNow(p.created_at))}${p.mood ? ` · ${esc(p.mood)}` : ""}${p.kind !== "text" ? ` · ${KIND_LABEL[p.kind]}` : ""}</div></div>
      </div>
@@ -1032,7 +1032,7 @@ async function loadThreads(target, params) {
           .map(
             (t) => `
         <a class="row row--link" href="#/forum/t/${t.id}">
-          ${avatar(t.author_name || "匿名", t.avatar_hue ?? 200, 34)}
+          ${avatar(t.author_name || "匿名", t.avatar_hue ?? 200, 34, t.avatar_url)}
           <div style="flex:1;min-width:0">
             <div class="row__meta">
               ${t.pinned ? '<span class="tag tag--bamboo">置顶</span>' : ""}
@@ -1109,7 +1109,7 @@ export async function renderThread(root, params, ctx) {
         </div>
         <h1>${esc(thread.title)}</h1>
         <div style="display:flex;align-items:center;gap:8px">
-          ${avatar(thread.author_name || "匿名", thread.avatar_hue ?? 200, 26)}
+          ${avatar(thread.author_name || "匿名", thread.avatar_hue ?? 200, 26, thread.avatar_url)}
           <span class="small">${esc(thread.author_name || "匿名")}</span>
         </div>
         <div class="post-body">${mdLite(thread.body)}</div>
@@ -1123,7 +1123,7 @@ export async function renderThread(root, params, ctx) {
                   .map(
                     (r) => `
             <div class="reply" data-reply="${r.id}">
-              ${avatar(r.author_name || "匿名", r.avatar_hue ?? 200, 32)}
+              ${avatar(r.author_name || "匿名", r.avatar_hue ?? 200, 32, r.avatar_url)}
               <div class="reply__body">
                 <div class="reply__head"><span class="reply__name">${esc(r.author_name || "匿名")}</span><span>${esc(fromNow(r.created_at))}</span>
                   ${moderator ? `<span class="reply__tools"><button class="btn btn--xs btn--danger" data-del-reply="${r.id}">删除</button></span>` : ""}
@@ -1306,7 +1306,7 @@ export async function renderChat(root, _params, ctx) {
         </div>
         <div class="chat-log" id="chat-log">${skeleton(3)}</div>
         <form class="chat-input" id="chat-form">
-          ${avatar(ctx.user.display_name, ctx.user.avatar_hue, 34)}
+          ${avatar(ctx.user.display_name, ctx.user.avatar_hue, 34, ctx.user.avatar_url)}
           <textarea class="textarea" id="chat-text" rows="1" placeholder="${text("chat.placeholder")}"
                     style="min-height:40px;max-height:120px;padding:8px 6px"></textarea>
           <button class="btn btn--primary" type="submit">发送</button>
@@ -1353,7 +1353,7 @@ export async function renderChat(root, _params, ctx) {
           .map(
             (p) => `
         <button class="person" data-person="${p.id}">
-          ${avatar(p.display_name, p.avatar_hue ?? 200, 30)}
+          ${avatar(p.display_name, p.avatar_hue ?? 200, 30, p.avatar_url)}
           <span style="min-width:0">
             <span class="person__name">${esc(p.display_name)}${p.id === ctx.user.id ? ' <span class="tag tag--sky">我</span>' : ""}</span><br>
             <span class="person__where">📍 ${esc(p.geo?.city || "未知城市")}${p.geo?.country ? ` · ${esc(p.geo.country)}` : ""}</span>
@@ -1398,7 +1398,7 @@ export async function renderChat(root, _params, ctx) {
     const mine = msg.author_id === ctx.user.id;
     return `
       <div class="msg ${mine ? "msg--mine" : ""}" data-mid="${msg.id}">
-        ${avatar(msg.display_name, msg.avatar_hue ?? (mine ? ctx.user.avatar_hue : 190), 34)}
+        ${avatar(msg.display_name, msg.avatar_hue ?? (mine ? ctx.user.avatar_hue : 190), 34, msg.avatar_url)}
         <div>
           <div class="msg__head">
             <span class="msg__name">${esc(msg.display_name)}</span>
@@ -1475,7 +1475,7 @@ export async function renderChat(root, _params, ctx) {
         const msg = data.message;
         append(msg);
         if (msg.author_id && msg.geo) {
-          const known = roster.get(msg.author_id) || { id: msg.author_id, display_name: msg.display_name, avatar_hue: msg.avatar_hue };
+          const known = roster.get(msg.author_id) || { id: msg.author_id, display_name: msg.display_name, avatar_hue: msg.avatar_hue, avatar_url: msg.avatar_url };
           known.geo = msg.geo;
           known.last = { body: msg.body, created_at: msg.created_at, source: msg.source };
           roster.set(msg.author_id, known);
@@ -1756,7 +1756,7 @@ export async function renderAbout(root, _params, ctx) {
           .map(
             (m) => `
         <div class="member-card">
-          ${avatar(m.display_name, m.avatar_hue ?? 200, 40)}
+          ${avatar(m.display_name, m.avatar_hue ?? 200, 40, m.avatar_url)}
           <div style="min-width:0">
             <div style="font-size:14px;font-weight:650">${esc(m.display_name)}</div>
             <div class="small muted">${roleLabel[m.role] || "成员"}${m.geo_city ? ` · 📍 ${esc(m.geo_city)}` : ""}</div>

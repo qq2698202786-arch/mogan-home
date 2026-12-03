@@ -53,7 +53,6 @@ from . import wall as wall_router
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
 _console = require_perm("console")
-_moderate = require_perm("content.moderate")
 _members_view = require_perm("members.view")
 _members_manage = require_perm("members.manage")
 
@@ -159,7 +158,7 @@ def members(
     if status:
         where.append("status = ?")
         params.append(status)
-    sql = """SELECT id, username, display_name, role, status, email, avatar_hue,
+    sql = """SELECT id, username, display_name, role, status, email, avatar_hue, avatar_file,
                     created_at, last_seen_at,
                     last_ip, geo_lat, geo_lon, geo_city, geo_country, geo_source,
                     (SELECT COUNT(*) FROM wall_posts w WHERE w.author_id = users.id) AS wall_count,
@@ -178,6 +177,8 @@ def members(
     for row in rows:
         # 前端据此锁定下拉框；真正的校验仍在 PATCH / DELETE 里
         row["manageable"] = row["id"] != actor["id"] and can_manage_role(actor, row["role"])
+        avatar_file = row.pop("avatar_file", None)
+        row["avatar_url"] = f"/media/{avatar_file}" if avatar_file else None
     return {"items": rows, "assignable": assignable_roles(actor)}
 
 
@@ -363,7 +364,7 @@ def wall_posts(
     kind: str | None = Query(None, pattern="^(text|image|audio|video)$"),
     q: str | None = None,
     limit: int = Query(200, ge=1, le=500),
-    actor: dict = Depends(_moderate),
+    actor: dict = Depends(_console),
 ) -> dict:
     where, params = [], [0]
     if status:
@@ -390,7 +391,7 @@ def wall_posts(
 
 
 @router.post("/wall/batch")
-async def wall_batch(payload: WallBatchIn, actor: dict = Depends(_moderate)) -> dict:
+async def wall_batch(payload: WallBatchIn, actor: dict = Depends(_console)) -> dict:
     affected = await wall_router.apply_moderation(payload.ids, payload.action, actor)
     return {"ok": True, "affected": affected}
 
@@ -460,7 +461,7 @@ def delete_category(category_id: int, actor: dict = Depends(require_perm("forum.
 
 
 @router.patch("/forum/threads/{thread_id}")
-def move_thread(thread_id: int, payload: dict, actor: dict = Depends(_moderate)) -> dict:
+def move_thread(thread_id: int, payload: dict, actor: dict = Depends(_console)) -> dict:
     """把主题移到另一个分类。"""
     try:
         category_id = int(payload.get("category_id"))
@@ -487,7 +488,7 @@ def move_thread(thread_id: int, payload: dict, actor: dict = Depends(_moderate))
 def chat_messages(
     q: str | None = None,
     limit: int = Query(100, ge=1, le=500),
-    actor: dict = Depends(_moderate),
+    actor: dict = Depends(_console),
 ) -> dict:
     return {"items": chat.search(q, limit)}
 

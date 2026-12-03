@@ -34,11 +34,13 @@ def shape(row: dict) -> dict:
     if row.get("media_path"):
         row["media_url"] = f"/media/{row['media_path']}"
     row.pop("media_path", None)
+    avatar_file = row.pop("avatar_file", None)
+    row["avatar_url"] = f"/media/{avatar_file}" if avatar_file else None
     row["liked"] = bool(row.get("liked"))
     return row
 
 
-SELECT = """SELECT w.*, u.display_name AS user_name, u.avatar_hue,
+SELECT = """SELECT w.*, u.display_name AS user_name, u.avatar_hue, u.avatar_file,
                    (SELECT 1 FROM wall_likes l WHERE l.post_id = w.id AND l.user_id = ?) AS liked
             FROM wall_posts w LEFT JOIN users u ON u.id = w.author_id"""
 

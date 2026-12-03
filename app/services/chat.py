@@ -44,6 +44,7 @@ def post_message(
         )
         row = query_one(conn, "SELECT * FROM chat_messages WHERE id = ?", (msg_id,))
 
+    hue, avatar_url = _avatar(author_id)
     message = {
         "id": msg_id,
         "room": room,
@@ -54,18 +55,25 @@ def post_message(
         "created_at": created,
         # 地图视图据此把气泡放到发言人的城市；没有位置时为 None
         "geo": geo.user_geo(author_id),
-        "avatar_hue": _hue(author_id),
+        "avatar_hue": hue,
+        "avatar_url": avatar_url,
     }
     # 同步派发；调用方在事件循环内 await 它
     return {"message": message, "row": row or message}
 
 
-def _hue(author_id: int | None) -> int | None:
+def _avatar(author_id: int | None) -> tuple[int | None, str | None]:
+    """(色相, 自定义头像地址)。头像换了不影响历史消息的文本，所以每条都现查。"""
     if not author_id:
-        return None
+        return None, None
     with get_db() as conn:
-        row = query_one(conn, "SELECT avatar_hue FROM users WHERE id = ?", (author_id,))
-    return row["avatar_hue"] if row else None
+        row = query_one(
+            conn, "SELECT avatar_hue, avatar_file FROM users WHERE id = ?", (author_id,)
+        )
+    if not row:
+        return None, None
+    file = row["avatar_file"]
+    return row["avatar_hue"], (f"/media/{file}" if file else None)
 
 
 async def publish_message(message: dict[str, Any]) -> None:
@@ -79,7 +87,7 @@ def recent(room: str = "lobby", limit: int = 60) -> list[dict[str, Any]]:
         rows = query_all(
             conn,
             """SELECT m.id, m.room, m.author_id, m.display_name, m.body, m.source, m.created_at,
-                      u.avatar_hue, u.geo_lat, u.geo_lon, u.geo_city, u.geo_country
+                      u.avatar_hue, u.avatar_file, u.geo_lat, u.geo_lon, u.geo_city, u.geo_country
                FROM chat_messages m LEFT JOIN users u ON u.id = m.author_id
                WHERE m.room = ? ORDER BY m.id DESC LIMIT ?""",
             (room, limit),
@@ -89,6 +97,8 @@ def recent(room: str = "lobby", limit: int = 60) -> list[dict[str, Any]]:
         location = geo.shape(row)
         for key in ("geo_lat", "geo_lon", "geo_city", "geo_country"):
             row.pop(key, None)
+        avatar_file = row.pop("avatar_file", None)
+        row["avatar_url"] = f"/media/{avatar_file}" if avatar_file else None
         row["geo"] = location
         out.append(row)
     return out

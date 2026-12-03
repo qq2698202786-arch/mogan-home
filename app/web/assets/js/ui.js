@@ -30,8 +30,14 @@ export function clock(iso) {
   return d.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
 }
 
-/** 头像：用用户名首字 + 后端给的色相，保证同一个人颜色稳定 */
-export function avatar(name, hue = 0, size = 30) {
+/**
+ * 头像：有自定义头像时用图片，否则用用户名首字 + 后端给的色相。
+ * 色相保证同一个人颜色稳定，自定义头像则覆盖它。
+ */
+export function avatar(name, hue = 0, size = 30, url = null) {
+  if (url) {
+    return `<span class="avatar avatar--image" style="width:${size}px;height:${size}px"><img src="${esc(url)}" alt="${esc(name)}" loading="lazy" decoding="async" /></span>`;
+  }
   const ch = String(name || "?").trim().charAt(0).toUpperCase();
   const bg = `hsl(${hue} 34% 42%)`;
   return `<span class="avatar" style="background:${bg};width:${size}px;height:${size}px;font-size:${Math.round(size * 0.42)}px">${esc(ch)}</span>`;

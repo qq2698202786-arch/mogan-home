@@ -17,9 +17,12 @@ def test_public_content_has_every_field_with_defaults(client, clean_db):
 def test_only_content_editors_can_write(client, clean_db, as_user):
     assert client.put("/api/admin/content", json={"values": {"wall.hint": "x"}}).status_code == 401
     as_user("mod", role="moderator")
-    # 版主能进管理台看，但不能改页面内容
-    assert client.get("/api/admin/content").status_code == 200
+    # 版主没有管理台权限，读也读不到
+    assert client.get("/api/admin/content").status_code == 403
     assert client.put("/api/admin/content", json={"values": {"wall.hint": "x"}}).status_code == 403
+
+    as_user("boss", role="admin")
+    assert client.get("/api/admin/content").status_code == 200
 
 
 def test_admin_edits_and_restores_default(client, clean_db, as_user):

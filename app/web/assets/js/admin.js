@@ -2,7 +2,7 @@
  * 管理台（#/admin）。
  *
  * 设计取向：这是运营/维护者每天要用的页面，密度优先于留白。
- * 分区按**权限**出现：版主只看到审核相关的分区，管理员看到全部。
+ * 入口只对管理员 / 超级管理员开放；分区再按权限出现，做不了的按钮锁定。
  * 每个分区各自加载，一个分区失败不影响其他分区；真正的权限校验在服务端。
  */
 
@@ -39,7 +39,7 @@ const ROLE_LABEL = { superadmin: "超级管理员", admin: "管理员", moderato
 const ROLE_SCOPE = {
   superadmin: "拥有全部权限：站点设置、投递通道密钥、任免管理员。",
   admin: "可以管理内容、页面文案与图片、动态、广播与普通成员 / 版主；站点设置、通道配置与管理员任免由超级管理员负责。",
-  moderator: "可以审核内容、查看成员与操作日志。",
+  moderator: "可以在前台就地隐藏 / 删除内容；管理台仅管理员可用。",
 };
 const roleTag = (role) => `<span class="role-tag role-tag--${esc(role)}">${role === "superadmin" ? "♛ " : ""}${ROLE_LABEL[role] || esc(role)}</span>`;
 const ACCOUNT_LABEL = { active: "正常", muted: "禁言", banned: "停用" };
@@ -50,7 +50,7 @@ const errText = (err) => (err instanceof ApiError ? err.detail : "操作失败")
 export async function renderAdmin(root, _params, ctx) {
   if (!can(ctx.user, "console")) {
     root.innerHTML = `
-      <div class="page-head"><div><div class="eyebrow">Console</div><h1>管理台</h1><p>只有管理员与版主可以进入。</p></div></div>
+      <div class="page-head"><div><div class="eyebrow">Console</div><h1>管理台</h1><p>只有管理员与超级管理员可以进入。</p></div></div>
       <div class="empty">${
         ctx.user
           ? "当前账号没有管理权限。如需权限，请联系管理员在「成员与权限」中调整。"
@@ -75,7 +75,7 @@ export async function renderAdmin(root, _params, ctx) {
         <p>内容审核、页面内容、成员权限、站点开关与操作日志。所有操作即时生效，并记录在日志中。</p>
         <p class="small muted" style="margin-top:6px">你的身份：${roleTag(ctx.user.role)} ${esc(ROLE_SCOPE[ctx.user.role] || "")}</p>
       </div>
-      <span class="pill">${avatar(ctx.user.display_name, ctx.user.avatar_hue, 20)} @${esc(ctx.user.username)} · ${ROLE_LABEL[ctx.user.role]}</span>
+      <span class="pill">${avatar(ctx.user.display_name, ctx.user.avatar_hue, 20, ctx.user.avatar_url)} @${esc(ctx.user.username)} · ${ROLE_LABEL[ctx.user.role]}</span>
     </div>
     <div class="admin-layout">
       <nav class="admin-tabs" id="admin-tabs">
@@ -814,7 +814,7 @@ const PANELS = {
                 const roleOpts = Object.keys(ROLE_LABEL).filter((k) => k === m.role || assignable.includes(k));
                 return `
             <tr>
-              <td><div style="display:flex;gap:10px;align-items:center">${avatar(m.display_name, m.avatar_hue, 30)}
+              <td><div style="display:flex;gap:10px;align-items:center">${avatar(m.display_name, m.avatar_hue, 30, m.avatar_url)}
                   <div><div class="admin-table__title" style="white-space:nowrap">${esc(m.display_name)}${self ? ' <span class="tag tag--sky">我</span>' : ""}</div>
                   <div class="small muted mono">@${esc(m.username)}${m.email ? ` · ${esc(m.email)}` : ""}</div></div></div></td>
               <td>${

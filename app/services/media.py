@@ -91,20 +91,22 @@ def _sniff_ok(head: bytes, ext: str) -> bool:
     return any(head.startswith(p) for p in prefixes)
 
 
-async def save_upload(file: UploadFile) -> SavedMedia:
+async def save_upload(file: UploadFile, *, max_mb: int | None = None) -> SavedMedia:
+    """保存上传的媒体。max_mb 用于单场景收紧上限（如头像 5 MB）。"""
     declared = (file.content_type or "").split(";")[0].strip().lower()
     if declared not in ALLOWED:
         raise HTTPException(415, f"不支持的媒体类型：{declared or '未知'}")
 
     ext = ALLOWED[declared]
-    limit = settings.max_upload_mb * 1024 * 1024
+    cap_mb = max_mb or settings.max_upload_mb
+    limit = cap_mb * 1024 * 1024
     payload = await file.read()
     if not payload:
         raise HTTPException(400, "文件为空")
     if len(payload) > limit:
         raise HTTPException(
             413,
-            f"文件超过 {settings.max_upload_mb} MB 上限（当前 {len(payload) / 1048576:.1f} MB）",
+            f"文件超过 {cap_mb} MB 上限（当前 {len(payload) / 1048576:.1f} MB）",
         )
     if not _sniff_ok(payload[:64], ext):
         raise HTTPException(415, "文件内容与声明的类型不符")

@@ -59,6 +59,9 @@ export const api = {
   register: (payload) => request("/api/auth/register", { method: "POST", body: payload }),
   logout: () => request("/api/auth/logout", { method: "POST" }),
   members: () => request("/api/auth/members"),
+  updateProfile: (payload) => request("/api/auth/profile", { method: "PATCH", body: payload }),
+  uploadAvatar: (form) => request("/api/auth/avatar", { method: "POST", form }),
+  removeAvatar: () => request("/api/auth/avatar", { method: "DELETE" }),
 
   // 概览
   stats: () => request("/api/stats"),
