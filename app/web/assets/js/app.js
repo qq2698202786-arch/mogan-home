@@ -73,7 +73,7 @@ function paintOnline(count) {
 }
 
 function paintUser() {
-  // 管理入口只对有管理台权限的人（管理员 / 版主）出现；普通成员看不到这个导航项
+  // 管理入口只对管理员 / 超级管理员出现；版主与普通成员看不到这个导航项
   const adminLink = document.getElementById("nav-admin");
   if (adminLink) adminLink.hidden = !can(state.user, "console");
 

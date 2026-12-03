@@ -164,7 +164,8 @@ SUPER_ONLY = frozenset({"channels.manage", "settings.manage", "admins.manage"})
 
 ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
     "member": frozenset(),
-    "moderator": frozenset({"console", "content.moderate", "members.view", "audit.view"}),
+    # 版主只在前台就地审核内容；管理台（console）只对管理员以上开放
+    "moderator": frozenset({"content.moderate"}),
     "admin": frozenset(PERMISSIONS) - SUPER_ONLY,
     "superadmin": frozenset(PERMISSIONS),
 }

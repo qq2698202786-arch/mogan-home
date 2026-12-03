@@ -53,7 +53,6 @@ from . import wall as wall_router
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
 _console = require_perm("console")
-_moderate = require_perm("content.moderate")
 _members_view = require_perm("members.view")
 _members_manage = require_perm("members.manage")
 
@@ -365,7 +364,7 @@ def wall_posts(
     kind: str | None = Query(None, pattern="^(text|image|audio|video)$"),
     q: str | None = None,
     limit: int = Query(200, ge=1, le=500),
-    actor: dict = Depends(_moderate),
+    actor: dict = Depends(_console),
 ) -> dict:
     where, params = [], [0]
     if status:
@@ -392,7 +391,7 @@ def wall_posts(
 
 
 @router.post("/wall/batch")
-async def wall_batch(payload: WallBatchIn, actor: dict = Depends(_moderate)) -> dict:
+async def wall_batch(payload: WallBatchIn, actor: dict = Depends(_console)) -> dict:
     affected = await wall_router.apply_moderation(payload.ids, payload.action, actor)
     return {"ok": True, "affected": affected}
 
@@ -462,7 +461,7 @@ def delete_category(category_id: int, actor: dict = Depends(require_perm("forum.
 
 
 @router.patch("/forum/threads/{thread_id}")
-def move_thread(thread_id: int, payload: dict, actor: dict = Depends(_moderate)) -> dict:
+def move_thread(thread_id: int, payload: dict, actor: dict = Depends(_console)) -> dict:
     """把主题移到另一个分类。"""
     try:
         category_id = int(payload.get("category_id"))
@@ -489,7 +488,7 @@ def move_thread(thread_id: int, payload: dict, actor: dict = Depends(_moderate))
 def chat_messages(
     q: str | None = None,
     limit: int = Query(100, ge=1, le=500),
-    actor: dict = Depends(_moderate),
+    actor: dict = Depends(_console),
 ) -> dict:
     return {"items": chat.search(q, limit)}
 
