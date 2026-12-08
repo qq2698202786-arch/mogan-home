@@ -5,6 +5,8 @@
  * 绝不把外部字符串直接拼进 innerHTML。
  */
 
+import { renderMentionsInHtml } from "./mentions.js";
+
 const ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 
 export const esc = (value) =>
@@ -52,13 +54,14 @@ export function avatar(name, hue = 0, size = 30, url = null) {
 export function mdLite(text) {
   const raw = esc(text || "");
 
-  // 行内元素：代码 → 粗体 → 链接 → 换行
+  // 行内元素：代码 → 粗体 → 链接 → @提及 → 换行
   const inline = (line) =>
-    line
-      .replace(/`([^`\n]+)`/g, "<code>$1</code>")
-      .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
-      .replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>')
-      .replace(/\n/g, "<br>");
+    renderMentionsInHtml(
+      line
+        .replace(/`([^`\n]+)`/g, "<code>$1</code>")
+        .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
+        .replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>'),
+    ).replace(/\n/g, "<br>");
 
   const out = [];
   let para = [];

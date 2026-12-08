@@ -208,3 +208,19 @@ CREATE TABLE IF NOT EXISTS geo_cache (
     source      TEXT    NOT NULL,
     resolved_at TEXT    NOT NULL
 );
+
+-- ── @提及通知（聊天室 / 论坛 / 留言墙共用）────────────────────────────────
+CREATE TABLE IF NOT EXISTS mentions (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    recipient_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    actor_id     INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    actor_name   TEXT    NOT NULL,
+    source_type  TEXT    NOT NULL,                     -- chat | thread | reply | wall
+    source_id    INTEGER NOT NULL,
+    target_url   TEXT    NOT NULL,
+    preview      TEXT    NOT NULL,
+    read_at      TEXT,
+    created_at   TEXT    NOT NULL,
+    UNIQUE(recipient_id, source_type, source_id)
+);
+CREATE INDEX IF NOT EXISTS idx_mentions_recipient ON mentions(recipient_id, read_at, id DESC);

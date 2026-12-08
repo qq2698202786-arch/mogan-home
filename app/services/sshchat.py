@@ -33,7 +33,7 @@ import asyncssh
 from ..config import settings
 from ..db import get_db, query_one
 from ..security import verify_password
-from . import chat, geo
+from . import chat, geo, mentions
 
 logger = logging.getLogger(__name__)
 
@@ -227,7 +227,24 @@ class ChatSession:
         # 只有终端来源才加标记；网页来源不加，避免输出多余的空样式序列
         suffix = f"{DIM} · ssh{RESET}" if msg.get("source") == "ssh" else ""
         color = GREEN if self_echo or name == self.user["display_name"] else YELLOW
-        return f"{DIM}{stamp}{RESET} {color}{name}{RESET}{suffix}: {msg.get('body', '')}"
+        body = str(msg.get("body") or "")
+        me_key = (self.user.get("username") or "").lower()
+        mentioned_me = False
+
+        def _highlight(match: Any) -> str:
+            nonlocal mentioned_me
+            raw = match.group(1)
+            cleaned = raw.rstrip(".")
+            trail = raw[len(cleaned) :]
+            if me_key and cleaned.lower() == me_key:
+                mentioned_me = True
+                return f"\x1b[1;35m@{cleaned}{RESET}{trail}"
+            return match.group(0)
+
+        rendered_body = mentions.MENTION_RE.sub(_highlight, body)
+        should_bell = mentioned_me and not self_echo and msg.get("author_id") != self.user["id"]
+        bell = "\a" if should_bell else ""
+        return f"{bell}{DIM}{stamp}{RESET} {color}{name}{RESET}{suffix}: {rendered_body}"
 
     # ── 生命周期 ────────────────────────────────────────────────────────
     async def run(self) -> None:

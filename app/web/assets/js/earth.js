@@ -14,6 +14,7 @@
 
 import { EARTH } from "./earth-data.js";
 import { clock, esc } from "./ui.js";
+import { renderMentionsText } from "./mentions.js";
 
 const D2R = Math.PI / 180;
 const FLAT_TOP = 78;
@@ -483,7 +484,7 @@ export function createEarth(stage, options = {}) {
     p.bubbleEl.innerHTML = `
       <div class="bubble__name" style="color:${hueColor(p.hue, 44)}">${esc(p.name)}
         <time>${esc(clock(p.last.created_at))}${p.last.source === "ssh" ? " · ssh" : ""}</time></div>
-      <div class="bubble__text">${esc(p.last.body)}</div>`;
+      <div class="bubble__text">${renderMentionsText(p.last.body)}</div>`;
     p.el.classList.add("pin--talking");
   }
 

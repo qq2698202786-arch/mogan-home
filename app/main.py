@@ -23,7 +23,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .config import settings
 from .db import init_db
-from .routers import admin, auth, broadcast, chat, feed, forum, updates, wall
+from .routers import admin, auth, broadcast, chat, feed, forum, mentions, updates, wall
 from .services import content as site_content
 from .services import media as media_service
 
@@ -96,7 +96,7 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
-    for module in (auth, admin, updates, wall, forum, broadcast, chat, feed):
+    for module in (auth, admin, updates, wall, forum, broadcast, chat, feed, mentions):
         app.include_router(module.router)
 
     # ── 媒体 ────────────────────────────────────────────────────────────

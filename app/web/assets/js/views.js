@@ -14,6 +14,7 @@ import { c, hrefAttrs, html, imageUrl, list, rich, text } from "./content.js";
 import {
   avatar, clock, closeModal, empty, esc, fromNow, mdLite, openModal, skeleton, toast, val,
 } from "./ui.js";
+import { attachMentionPicker, mentionsMe, renderMentionsText } from "./mentions.js";
 
 // 注意参数顺序：调用点统一写成 $("#id", root)，所以 selector 在前。
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -727,7 +728,7 @@ function wallCard(p) {
         ${p.mood ? `<span class="tag">${esc(p.mood)}</span>` : ""}
         <span class="wall-card__time">${esc(fromNow(p.created_at))}</span>
       </div>
-      ${p.text ? `<div class="wall-card__text">${esc(p.text)}</div>` : ""}
+      ${p.text ? `<div class="wall-card__text">${renderMentionsText(p.text)}</div>` : ""}
       ${media ? `<div class="wall-card__media">${media}</div>` : ""}
       <div class="wall-card__foot">
         <button class="like-btn" data-like="${p.id}" data-liked="${p.liked}">♥ <span data-count>${p.likes ?? 0}</span></button>
@@ -774,7 +775,7 @@ function openCloud(p, ctx, actions, { onClose } = {}) {
        <div class="small muted">${esc(fromNow(p.created_at))}${p.mood ? ` · ${esc(p.mood)}` : ""}${p.kind !== "text" ? ` · ${KIND_LABEL[p.kind]}` : ""}</div></div>
      </div>
      ${media ? `<div class="cloud-detail__media">${media}</div>` : ""}
-     ${p.text ? `<div class="cloud-detail__text">${esc(p.text)}</div>` : ""}
+     ${p.text ? `<div class="cloud-detail__text">${renderMentionsText(p.text)}</div>` : ""}
      <div class="cloud-detail__foot">
        <button class="like-btn" id="cd-like" data-liked="${p.liked}">♥ <span data-count>${p.likes ?? 0}</span></button>
        ${
@@ -827,6 +828,7 @@ function openCloud(p, ctx, actions, { onClose } = {}) {
  */
 function wireComposer(root, ctx, onPosted) {
   const textarea = $("#wall-text", root);
+  const detachMention = ctx.user ? attachMentionPicker(textarea) : null;
   const box = $("#wall-attachment", root);
   let mood = null;
   let attachment = null; // { file, kind, url, seconds }
@@ -976,6 +978,7 @@ function wireComposer(root, ctx, onPosted) {
 
   return {
     dispose() {
+      detachMention?.();
       if (recorder && recorder.state !== "inactive") {
         recorder.onstop = null;
         recorder.stop();
@@ -1154,6 +1157,10 @@ export async function renderThread(root, params, ctx) {
 
     loginLink(ctx, root);
 
+    const replyBox = $("#reply-body", root);
+    const detachReplyMention = replyBox ? attachMentionPicker(replyBox) : null;
+    ctx.onLeave = () => detachReplyMention?.();
+
     $("#reply-submit", root)?.addEventListener("click", async () => {
       const body = $("#reply-body", root).value.trim();
       if (!body) return toast("回复不能为空", "error");
@@ -1234,7 +1241,11 @@ async function openThreadComposer(ctx, presetCategory) {
     {
       wide: true,
       onMount(view) {
-        view.querySelector("[data-close]").onclick = () => closeModal();
+        const detachThreadMention = attachMentionPicker(view.querySelector("#t-body"));
+        view.querySelector("[data-close]").onclick = () => {
+          detachThreadMention?.();
+          closeModal();
+        };
         view.querySelector("#t-submit").addEventListener("click", async () => {
           const title = val(view, "#t-title");
           const body = val(view, "#t-body");
@@ -1396,8 +1407,9 @@ export async function renderChat(root, _params, ctx) {
   // ── 对话列表 ──
   const paint = (msg) => {
     const mine = msg.author_id === ctx.user.id;
+    const pingMe = !mine && mentionsMe(msg.body, ctx.user);
     return `
-      <div class="msg ${mine ? "msg--mine" : ""}" data-mid="${msg.id}">
+      <div class="msg ${mine ? "msg--mine" : ""} ${pingMe ? "msg--mention-me" : ""}" data-mid="${msg.id}">
         ${avatar(msg.display_name, msg.avatar_hue ?? (mine ? ctx.user.avatar_hue : 190), 34, msg.avatar_url)}
         <div>
           <div class="msg__head">
@@ -1406,7 +1418,7 @@ export async function renderChat(root, _params, ctx) {
             ${msg.geo?.city ? `<span class="msg__where">📍 ${esc(msg.geo.city)}</span>` : ""}
             ${msg.source === "ssh" ? '<span class="msg__src">ssh</span>' : ""}
           </div>
-          <div class="msg__body">${esc(msg.body)}</div>
+          <div class="msg__body">${renderMentionsText(msg.body, ctx.user)}</div>
         </div>
         ${moderator ? `<button class="btn btn--xs btn--danger msg__del" data-del-msg="${msg.id}" title="删除消息">删除</button>` : ""}
       </div>`;
@@ -1515,6 +1527,12 @@ export async function renderChat(root, _params, ctx) {
 
   const form = $("#chat-form", root);
   const input = $("#chat-text", root);
+  const detachChatMention = attachMentionPicker(input);
+  const prevLeave = ctx.onLeave;
+  ctx.onLeave = () => {
+    detachChatMention?.();
+    prevLeave?.();
+  };
   const send = () => {
     const body = input.value.trim();
     if (!body) return;

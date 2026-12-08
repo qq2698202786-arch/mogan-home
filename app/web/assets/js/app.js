@@ -11,11 +11,18 @@ import { c, hrefAttrs, imageUrl, list, loadContent, text } from "./content.js";
 import * as views from "./views.js";
 import { renderAdmin } from "./admin.js";
 import { openProfileCenter } from "./profile.js";
+import {
+  ensureMentionCandidates,
+  openMentionInbox,
+  setMentionUser,
+} from "./mentions.js";
 
 // ── 状态 ────────────────────────────────────────────────────────────────
 const state = {
   user: null,
   stats: null,
+  unreadMentions: 0,
+  eventSource: null,
   /** 离开当前视图时的清理钩子（例如关闭 WebSocket） */
   onLeave: null,
 };
@@ -72,10 +79,53 @@ function paintOnline(count) {
   if (node && count !== undefined) node.textContent = String(count);
 }
 
+function paintMentions() {
+  const slot = document.getElementById("mention-slot");
+  if (!slot) return;
+  if (!state.user) {
+    slot.innerHTML = "";
+    return;
+  }
+  const n = state.unreadMentions || 0;
+  slot.innerHTML = `
+    <button class="icon-btn mention-bell" id="mention-btn" title="@ 提到我的" aria-label="@ 提到我的">
+      <span aria-hidden="true" style="font-weight:750;font-size:14.5px;line-height:1">@</span>
+      ${n > 0 ? `<span class="mention-bell__badge">${n > 99 ? "99+" : n}</span>` : ""}
+    </button>`;
+  document.getElementById("mention-btn").onclick = () =>
+    openMentionInbox({
+      onUnreadChange(next) {
+        state.unreadMentions = next;
+        paintMentions();
+      },
+    });
+}
+
+async function syncMentionsForUser() {
+  setMentionUser(state.user);
+  if (!state.user) {
+    state.unreadMentions = 0;
+    paintMentions();
+    return;
+  }
+  paintMentions();
+  try {
+    const [, data] = await Promise.all([
+      ensureMentionCandidates(state.user),
+      api.mentions({ unread_only: true, limit: 1 }),
+    ]);
+    state.unreadMentions = data?.unread ?? 0;
+  } catch {
+    /* 不阻塞主流程 */
+  }
+  paintMentions();
+}
+
 function paintUser() {
   // 管理入口只对管理员 / 超级管理员出现；版主与普通成员看不到这个导航项
   const adminLink = document.getElementById("nav-admin");
   if (adminLink) adminLink.hidden = !can(state.user, "console");
+  paintMentions();
 
   const slot = document.getElementById("user-slot");
   if (!state.user) {
@@ -100,7 +150,10 @@ function paintUser() {
       onChangePassword: openPasswordForm,
       onLogout() {
         state.user = null;
+        state.unreadMentions = 0;
+        setMentionUser(null);
         paintUser();
+        startEvents();
         toast("已退出");
         route();
       },
@@ -185,9 +238,11 @@ function openAuth(mode = "login") {
           });
         });
 
-        const afterAuth = (user) => {
+        const afterAuth = async (user) => {
           state.user = user;
+          await syncMentionsForUser();
           paintUser();
+          startEvents();
           view.querySelector(".modal__close").click();
           toast(`欢迎，${user.display_name}`);
           route();
@@ -312,11 +367,19 @@ async function route() {
 
 // ── 实时通知 ────────────────────────────────────────────────────────────
 function startEvents() {
-  const kinds = ["broadcast", "update.published", "wall.post", "wall.like", "wall.remove", "site.content"];
-  subscribeEvents(kinds, (kind, payload) => {
+  if (state.eventSource) {
+    state.eventSource.close();
+    state.eventSource = null;
+  }
+  const kinds = ["broadcast", "update.published", "wall.post", "wall.like", "wall.remove", "site.content", "mention"];
+  state.eventSource = subscribeEvents(kinds, (kind, payload) => {
     if (kind === "broadcast") {
       showBanner(payload);
       toast(`📢 ${payload.title}`);
+    } else if (kind === "mention") {
+      state.unreadMentions = (state.unreadMentions || 0) + 1;
+      paintMentions();
+      toast(`@ ${payload.actor_name} 在${payload.source_label || "门户"}提到了你`);
     } else if (kind === "site.content") {
       // 管理员改了页面内容：重新拉取并重绘。管理台自己不重绘，免得打断正在编辑的表单
       loadContent()
@@ -364,6 +427,7 @@ async function boot() {
   } catch {
     state.user = null;
   }
+  await syncMentionsForUser();
   paintUser();
 
   try {
