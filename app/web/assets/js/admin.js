@@ -1036,12 +1036,50 @@ const PANELS = {
         </div>`;
     };
 
-    const scalarInput = (f, value, attrs) => {
+    /** 多图：最多 max 张，每张单独上传或粘贴地址；空位在保存时自动丢弃。 */
+    const imagesInput = (f, value, attrs, ctx) => {
+      const max = f.max_items || 6;
+      const items = Array.isArray(value) ? value : [];
+      const dis = editable ? "" : "disabled";
+      const ctxAttrs = ctx
+        ? `data-key="${esc(ctx.key)}" data-index="${ctx.index ?? 0}" data-sub="${esc(ctx.sub)}"`
+        : "";
+      return `
+        <div class="content-images" data-kind="images">
+          ${items
+            .map(
+              (src, j) => `
+            <div class="content-image" data-kind="image">
+              <div class="content-image__thumb">${mediaThumb(src, "image")}</div>
+              <div class="content-image__controls">
+                <span class="small muted">第 ${j + 1} 张</span>
+                <input class="input input--sm" ${attrs} data-slot="${j}" value="${esc(src)}" placeholder="/media/… 或 https://…" ${dis} />
+                ${editable
+                  ? `<div style="display:flex;gap:6px">
+                       <button class="btn btn--sm" type="button" data-upload="image">上传图片</button>
+                       <button class="btn btn--sm btn--ghost" type="button" data-clear-image>移除</button>
+                     </div>`
+                  : ""}
+              </div>
+            </div>`,
+            )
+            .join("")}
+          <div class="content-images__foot">
+            ${editable && items.length < max
+              ? `<button class="btn btn--sm" type="button" data-add-image ${ctxAttrs}>＋ 添加图片</button>`
+              : ""}
+            <span class="small muted">${items.length} / ${max} 张</span>
+          </div>
+        </div>`;
+    };
+
+    const scalarInput = (f, value, attrs, ctx = null) => {
       const dis = editable ? "" : "disabled";
       if (f.kind === "para") {
         const rows = Math.min(8, Math.max(2, String(value).split("\n").length + 1));
         return `<textarea class="textarea" rows="${rows}" ${attrs} ${dis}>${esc(value)}</textarea>`;
       }
+      if (f.kind === "images") return imagesInput(f, value, attrs, ctx);
       if (f.kind === "image" || f.kind === "video") return mediaInput(value, attrs, f.kind);
       if (f.kind === "select") {
         const names = { primary: "主按钮", default: "普通", ghost: "文字按钮", normal: "普通", milestone: "里程碑" };
@@ -1081,9 +1119,9 @@ const PANELS = {
                 ${f.item
                   .map(
                     (sub) => `
-                  <label class="field ${["para", "image", "video"].includes(sub.kind) ? "content-list__wide" : ""}">
+                  <label class="field ${["para", "image", "images", "video"].includes(sub.kind) ? "content-list__wide" : ""}">
                     <span class="small muted">${esc(sub.label)}</span>
-                    ${scalarInput(sub, item[sub.key] ?? "", `data-key="${esc(f.key)}" data-index="${i}" data-sub="${esc(sub.key)}"`)}
+                    ${scalarInput(sub, item[sub.key] ?? "", `data-key="${esc(f.key)}" data-index="${i}" data-sub="${esc(sub.key)}"`, { key: f.key, index: i, sub: sub.key })}
                   </label>`,
                   )
                   .join("")}
@@ -1156,8 +1194,13 @@ const PANELS = {
     }
 
     function setValue(el, value) {
-      const { key, index, sub } = el.dataset;
-      if (sub !== undefined) draft[key][Number(index)][sub] = value;
+      const { key, index, sub, slot } = el.dataset;
+      if (sub !== undefined && slot !== undefined) {
+        const item = draft[key][Number(index)];
+        if (!Array.isArray(item[sub])) item[sub] = [];
+        item[sub][Number(slot)] = value;
+      } else if (sub !== undefined) draft[key][Number(index)][sub] = value;
+      else if (slot !== undefined) draft[key][Number(slot)] = value;
       else draft[key] = value;
     }
 
@@ -1238,10 +1281,27 @@ const PANELS = {
       } else if (btn.hasAttribute("data-remove")) {
         draft[btn.dataset.key].splice(Number(btn.dataset.index), 1);
         repaintField(btn.dataset.key);
+      } else if (btn.hasAttribute("data-add-image")) {
+        const { key, index, sub } = btn.dataset;
+        const item = draft[key][Number(index)];
+        const arr = Array.isArray(item[sub]) ? item[sub] : (item[sub] = []);
+        if (arr.length >= 6) return;
+        arr.push("");
+        repaintField(key);
+        const next = body.querySelector(
+          `[data-key="${CSS.escape(key)}"][data-index="${index}"][data-slot="${arr.length - 1}"]`,
+        );
+        if (next) next.focus();
       } else if (btn.hasAttribute("data-clear-image")) {
         const input = btn.closest(".content-image").querySelector("[data-key]");
-        setValue(input, "");
-        repaintField(input.dataset.key);
+        if (input.dataset.slot !== undefined) {
+          const { key, index, sub, slot } = input.dataset;
+          draft[key][Number(index)][sub].splice(Number(slot), 1);
+          repaintField(key);
+        } else {
+          setValue(input, "");
+          repaintField(input.dataset.key);
+        }
       } else if (btn.hasAttribute("data-upload")) {
         uploadTarget = btn.closest(".content-image").querySelector("[data-key]");
         uploadKind = btn.dataset.upload || "image";

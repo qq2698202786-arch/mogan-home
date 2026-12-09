@@ -5,8 +5,9 @@
  *   · 叙事节奏 —— 条目上填了「章节」就先插入一段章节过场，读者在这里换一口气；
  *   · 视觉引导 —— 中轴线随滚动"生长"，顶部章节导航条同步显示进度与当前位置；
  *   · 动画     —— 每一幕进入视野时才浮现（只动 opacity / transform）；
- *   · 多媒体   —— 图片可点开大图；视频按需加载，滚出视野自动暂停；
- *                 没有图片的里程碑配一张年份"海报"，避免整页都是字；
+ *   · 多媒体   —— 一条最多 6 张图：多于一张走轮播（左右切换、2 秒自动下一张，
+ *                 悬停 / 聚焦 / 滚出视野 / 切到后台时暂停），单图点开大图；
+ *                 视频按需加载，滚出视野自动暂停；没有图片的里程碑配一张年份"海报"；
  *   · 交互     —— 导航条点击跳转，←/→ 在条目间移动。
  *
  * prefers-reduced-motion 时不做任何浮现与平滑滚动，内容一次性全部显示。
@@ -16,27 +17,62 @@
 import { c, hrefAttrs, html, list, rich, text } from "./content.js";
 import { esc, openModal } from "./ui.js";
 
+const MAX_STORY_IMAGES = 6;
+const CAROUSEL_MS = 2000;
+
 const mediaUrl = (src) => (/^(\/media\/|https:\/\/)/.test(src || "") ? src : "");
 const reduceMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const pad = (n) => String(n).padStart(2, "0");
 
+/** 一个条目的图片：新数据是 images 数组，旧数据只有单张 image。 */
+function storyImages(item) {
+  const raw = Array.isArray(item.images) ? item.images : [];
+  const out = raw.map(mediaUrl).filter(Boolean).slice(0, MAX_STORY_IMAGES);
+  if (out.length) return out;
+  const legacy = mediaUrl(item.image);
+  return legacy ? [legacy] : [];
+}
+
 function mediaHtml(item, i) {
-  const img = mediaUrl(item.image);
+  const imgs = storyImages(item);
   const video = mediaUrl(item.video);
   const caption = item.caption ? `<figcaption>${esc(item.caption)}</figcaption>` : "";
+  const alt = esc(item.caption || item.title);
   if (video) {
+    const poster = imgs[0] ? ` poster="${esc(imgs[0])}"` : "";
     return `
       <figure class="story__media story__media--video">
-        <video src="${esc(video)}" ${img ? `poster="${esc(img)}"` : ""} controls playsinline preload="metadata"
-               aria-label="${esc(item.caption || item.title)}"></video>
+        <video src="${esc(video)}"${poster} controls playsinline preload="metadata"
+               aria-label="${alt}"></video>
         ${caption}
       </figure>`;
   }
-  if (img) {
+  if (imgs.length > 1) {
+    const slides = imgs
+      .map(
+        (src, j) => `
+            <button class="story__slide${j === 0 ? " is-active" : ""}" type="button" data-zoom="${i}" data-src="${esc(src)}"
+                    ${j === 0 ? "" : "hidden"} aria-label="查看大图：${alt}">
+              <img src="${esc(src)}" alt="${alt}" loading="lazy" />
+            </button>`,
+      )
+      .join("");
+    return `
+      <figure class="story__media story__carousel" data-carousel aria-roledescription="轮播" aria-label="${alt}">
+        <div class="story__carousel-frame">
+          ${slides}
+          <button class="story__nav story__nav--prev" type="button" data-step="-1" aria-label="上一张">‹</button>
+          <button class="story__nav story__nav--next" type="button" data-step="1" aria-label="下一张">›</button>
+          <span class="story__count" aria-hidden="true">1 / ${imgs.length}</span>
+        </div>
+        ${caption}
+      </figure>`;
+  }
+  if (imgs.length === 1) {
     return `
       <figure class="story__media">
-        <button class="story__zoom" type="button" data-zoom="${i}" aria-label="查看大图：${esc(item.caption || item.title)}">
-          <img src="${esc(img)}" alt="${esc(item.caption || item.title)}" loading="lazy" />
+        <button class="story__zoom" type="button" data-zoom="${i}" data-src="${esc(imgs[0])}" aria-label="查看大图：${alt}">
+          <img src="${esc(imgs[0])}" alt="${alt}" loading="lazy" />
           <span class="story__zoom-hint" aria-hidden="true">⤢</span>
         </button>
         ${caption}
@@ -51,6 +87,97 @@ function mediaHtml(item, i) {
       </div>`;
   }
   return "";
+}
+
+/** 点图看大图：轮播里取当前那一张，单图取自己的地址。 */
+function openLightbox(item, src) {
+  if (!src) return;
+  openModal(
+    `<figure class="story__lightbox">
+       <img src="${esc(src)}" alt="${esc(item.caption || item.title)}" />
+       <figcaption><strong>${esc(item.year)} · ${esc(item.title)}</strong>${item.caption ? `<span>${esc(item.caption)}</span>` : ""}</figcaption>
+     </figure>`,
+    { wide: true },
+  );
+}
+
+/**
+ * 多图轮播：每 2 秒自动下一张；手动切换会重置计时。
+ * 悬停、聚焦、滚出视野、切到后台都会暂停——读者在看的时候不要替他翻页。
+ */
+function mountCarousels(section, still) {
+  const cleanups = [];
+  section.querySelectorAll("[data-carousel]").forEach((box) => {
+    const slides = [...box.querySelectorAll(".story__slide")];
+    if (slides.length < 2) return;
+    const count = box.querySelector(".story__count");
+    let index = 0;
+    let timer = 0;
+    let paused = false;
+    let visible = true;
+
+    const show = (n) => {
+      index = (n + slides.length) % slides.length;
+      slides.forEach((slide, k) => {
+        const on = k === index;
+        slide.hidden = !on;
+        slide.classList.toggle("is-active", on);
+        slide.setAttribute("aria-hidden", on ? "false" : "true");
+      });
+      if (count) count.textContent = `${index + 1} / ${slides.length}`;
+    };
+    const tick = () => {
+      if (paused || !visible || document.visibilityState !== "visible") return;
+      show(index + 1);
+    };
+    const arm = () => {
+      clearInterval(timer);
+      if (!still) timer = setInterval(tick, CAROUSEL_MS);
+    };
+    const step = (d) => {
+      show(index + d);
+      arm(); // 手动切过之后重新计时
+    };
+
+    box.addEventListener("click", (evt) => {
+      const nav = evt.target.closest("[data-step]");
+      if (!nav) return;
+      evt.preventDefault();
+      evt.stopPropagation(); // 别让外层把它当成"看大图"
+      step(Number(nav.dataset.step));
+    });
+    box.addEventListener("pointerenter", () => {
+      paused = true;
+    });
+    box.addEventListener("pointerleave", () => {
+      paused = false;
+    });
+    box.addEventListener("focusin", () => {
+      paused = true;
+    });
+    box.addEventListener("focusout", () => {
+      paused = false;
+    });
+
+    let io = null;
+    if ("IntersectionObserver" in window) {
+      io = new IntersectionObserver(
+        (entries) => {
+          visible = entries.some((e) => e.isIntersecting);
+        },
+        { threshold: 0.2 },
+      );
+      io.observe(box);
+    }
+
+    show(0);
+    arm();
+    cleanups.push(() => {
+      clearInterval(timer);
+      if (io) io.disconnect();
+    });
+  });
+  return cleanups;
 }
 
 export function renderStory(host) {
@@ -228,16 +355,7 @@ export function renderStory(host) {
       return;
     }
     const zoom = evt.target.closest("[data-zoom]");
-    if (zoom) {
-      const item = items[Number(zoom.dataset.zoom)];
-      openModal(
-        `<figure class="story__lightbox">
-           <img src="${esc(mediaUrl(item.image))}" alt="${esc(item.caption || item.title)}" />
-           <figcaption><strong>${esc(item.year)} · ${esc(item.title)}</strong>${item.caption ? `<span>${esc(item.caption)}</span>` : ""}</figcaption>
-         </figure>`,
-        { wide: true },
-      );
-    }
+    if (zoom) openLightbox(items[Number(zoom.dataset.zoom)], zoom.dataset.src);
   });
   railList.addEventListener("keydown", (evt) => {
     if (evt.key !== "ArrowRight" && evt.key !== "ArrowLeft") return;
@@ -248,8 +366,11 @@ export function renderStory(host) {
     goto(next);
   });
 
+  const carousels = mountCarousels(section, still);
+
   return () => {
     observers.forEach((o) => o.disconnect());
+    carousels.forEach((stop) => stop());
     window.removeEventListener("scroll", onScroll);
     window.removeEventListener("resize", onScroll);
     if (raf) cancelAnimationFrame(raf);

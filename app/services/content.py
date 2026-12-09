@@ -13,6 +13,7 @@
   para   多行文本，支持 *强调* 与 `代码` 两种行内标记，换行即换行
   image  图片地址（/media/… 上传所得，或 https:// 外链）；空 = 不显示
   video  视频地址（/media/… 上传的 MP4 / WebM / MOV，或 https:// 外链）；空 = 不显示
+  images 多张图片（最多 max_items 张）；多于一张时前台按轮播展示
   link   链接（#/站内路由、/站内路径、http(s)://）
   select 固定选项之一
   list   若干条目，每条由若干子字段组成
@@ -58,6 +59,8 @@ class Field:
             out["options"] = list(self.options)
         if self.item:
             out["item"] = [f.public() for f in self.item]
+            out["max_items"] = self.max_items
+        if self.kind == "images":
             out["max_items"] = self.max_items
         return out
 
@@ -395,7 +398,7 @@ PAGES: tuple[Page, ...] = (
                             "一个朴素的问题：*地理数据能不能像网页一样，彼此发现、互相连接？*\n"
                             "第一行代码在莫干山写下，后来的一切都从这里长出来。"
                         ),
-                        "image": "",
+                        "images": [],
                         "video": "",
                         "caption": "",
                         "style": "milestone",
@@ -409,7 +412,7 @@ PAGES: tuple[Page, ...] = (
                             "注册中心只做描述。节点不可达时明确标记为 `stale`，而不是悄悄消失——"
                             "*可见的失败，比隐藏的失败安全。*"
                         ),
-                        "image": "",
+                        "images": [],
                         "video": "",
                         "caption": "",
                         "style": "normal",
@@ -422,7 +425,7 @@ PAGES: tuple[Page, ...] = (
                             "数据、算子、算力全部映射为 GeoCard，OGE 内核一行未改（v1.1.0）。"
                             "真正打一次线上接口，才发现了文档里没写的三处差异。"
                         ),
-                        "image": "",
+                        "images": [],
                         "video": "",
                         "caption": "",
                         "style": "normal",
@@ -436,7 +439,7 @@ PAGES: tuple[Page, ...] = (
                             "校验同一份 GeoCard 契约，"
                             "13 个一致性向量成为可验证的公开承诺。"
                         ),
-                        "image": "",
+                        "images": [],
                         "video": "",
                         "caption": "",
                         "style": "milestone",
@@ -449,7 +452,7 @@ PAGES: tuple[Page, ...] = (
                             "团队有了自己的公共客厅：留言墙、技术论坛、地图聊天室，"
                             "以及可以从终端 `ssh` 进来的房间。"
                         ),
-                        "image": "",
+                        "images": [],
                         "video": "",
                         "caption": "",
                         "style": "normal",
@@ -459,7 +462,7 @@ PAGES: tuple[Page, ...] = (
                         "chapter": "第四章 · 远方",
                         "title": "让全球南方的节点连成一片",
                         "body": "这是写在留言墙上的一个愿望，也是下一章的标题。",
-                        "image": "",
+                        "images": [],
                         "video": "",
                         "caption": "",
                         "style": "normal",
@@ -470,7 +473,13 @@ PAGES: tuple[Page, ...] = (
                     F("chapter", "章节（可选）", max_len=40),
                     F("title", "标题"),
                     F("body", "正文", "para"),
-                    F("image", "图片", "image"),
+                    F(
+                        "images",
+                        "图片（最多 6 张）",
+                        "images",
+                        max_items=6,
+                        hint="多于 1 张时前台轮播：左右箭头切换，不操作时每 2 秒自动下一张",
+                    ),
                     F(
                         "video",
                         "视频",
@@ -558,6 +567,25 @@ def _clean_scalar(f: Field, value: Any, where: str) -> str:
     return value
 
 
+def _clean_images(f: Field, value: Any, where: str) -> list[str]:
+    """多图字段：数组、最多 max_items 张、逐张校验地址；空串视为"还没填"，丢掉。"""
+    if not isinstance(value, list):
+        raise HTTPException(400, f"{where}：应为图片列表")
+    if len(value) > f.max_items:
+        raise HTTPException(400, f"{where}：最多 {f.max_items} 张")
+    out: list[str] = []
+    for i, raw in enumerate(value, 1):
+        if not isinstance(raw, str):
+            raise HTTPException(400, f"{where}：第 {i} 张应为图片地址")
+        src = raw.replace("\r", "").replace("\n", "").strip()
+        if not src:
+            continue
+        if not _IMAGE_RE.match(src):
+            raise HTTPException(400, f"{where}：第 {i} 张须为上传的图片或 https:// 地址")
+        out.append(src)
+    return out
+
+
 def clean(f: Field, value: Any) -> Any:
     """按字段类型校验并规范化；不合法时抛 400，信息里带上字段名。"""
     if f.kind != "list":
@@ -575,9 +603,11 @@ def clean(f: Field, value: Any) -> Any:
             raise HTTPException(400, f"{f.label} 第 {i} 条：未知字段 {', '.join(sorted(unknown))}")
         item = {}
         for sub in f.item:
-            item[sub.key] = _clean_scalar(
-                sub, raw.get(sub.key, sub.default), f"{f.label} 第 {i} 条 · {sub.label}"
-            )
+            where = f"{f.label} 第 {i} 条 · {sub.label}"
+            if sub.kind == "images":
+                item[sub.key] = _clean_images(sub, raw.get(sub.key, sub.default), where)
+            else:
+                item[sub.key] = _clean_scalar(sub, raw.get(sub.key, sub.default), where)
         out.append(item)
     return out
 
@@ -585,10 +615,39 @@ def clean(f: Field, value: Any) -> Any:
 # ── 读写 ─────────────────────────────────────────────────────────────────
 
 
+def _normalize_legacy(f: Field, value: Any) -> Any:
+    """兼容旧数据：多图字段上线前，列表项里的图片存成单个 image 字段。
+
+    读出来时折叠成 images 列表（旧键丢掉），这样前端和管理台只认一种形状；
+    下次保存就会写成新结构。默认值本身就是新结构，所以只影响被改过的页面。
+    """
+    if f.kind != "list" or not isinstance(value, list):
+        return value
+    image_fields = [s for s in f.item if s.kind == "images"]
+    if not image_fields:
+        return value
+    out = []
+    for raw in value:
+        if not isinstance(raw, dict):
+            out.append(raw)
+            continue
+        item = dict(raw)
+        legacy = item.pop("image", None)
+        for sub in image_fields:
+            if not item.get(sub.key):
+                item[sub.key] = [legacy] if legacy else []
+        out.append(item)
+    return out
+
+
 def _overrides() -> dict[str, Any]:
     with get_db() as conn:
         rows = query_all(conn, "SELECT key, value FROM site_content")
-    return {r["key"]: load_json(r["value"], None) for r in rows if r["key"] in FIELDS}
+    return {
+        r["key"]: _normalize_legacy(FIELDS[r["key"]], load_json(r["value"], None))
+        for r in rows
+        if r["key"] in FIELDS
+    }
 
 
 def values() -> dict[str, Any]:
