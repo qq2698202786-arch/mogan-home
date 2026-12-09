@@ -258,6 +258,181 @@ export function attachMentionPicker(el) {
   };
 }
 
+/** 为 contenteditable 富文本编辑区挂载 @ 成员选择器（插入不可编辑芯片，落库时还原为 @username） */
+export function attachEditableMentionPicker(el) {
+  if (!el || !activeUser) return null;
+  ensureMentionCandidates();
+
+  let matches = [];
+  let selected = 0;
+  let replaceRange = null;
+
+  const isOpen = () => activePicker === el && sharedMenu && !sharedMenu.hidden;
+
+  const positionAtRange = (menu, range) => {
+    const rect = range?.getBoundingClientRect?.();
+    const anchor = rect && (rect.width || rect.height) ? rect : el.getBoundingClientRect();
+    const menuW = 248;
+    menu.style.width = `${menuW}px`;
+    const left = Math.max(12, Math.min(anchor.left, window.innerWidth - menuW - 12));
+    const menuH = Math.min(260, menu.scrollHeight || 220);
+    const top =
+      anchor.bottom + menuH + 12 > window.innerHeight
+        ? Math.max(10, anchor.top - menuH - 8)
+        : anchor.bottom + 8;
+    menu.style.left = `${left}px`;
+    menu.style.top = `${top}px`;
+  };
+
+  const pick = (idx) => {
+    const chosen = matches[idx];
+    if (!chosen || !replaceRange) return;
+    const isMe = activeUser?.username && String(chosen.username).toLowerCase() === String(activeUser.username).toLowerCase();
+    const chip = document.createElement("span");
+    chip.className = isMe ? "mention mention--me" : "mention";
+    chip.contentEditable = "false";
+    chip.dataset.mention = chosen.username;
+    chip.title = `@${chosen.username}`;
+    chip.textContent = `@${chosen.display_name}`;
+    const space = document.createTextNode("\u00A0");
+
+    el.focus();
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(replaceRange);
+    const r = sel.getRangeAt(0);
+    r.deleteContents();
+    r.insertNode(space);
+    r.insertNode(chip);
+    r.setStartAfter(space);
+    r.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(r);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    closeMenu();
+  };
+
+  const renderList = () => {
+    const menu = getMenu();
+    if (!matches.length) {
+      closeMenu();
+      return;
+    }
+    menu.innerHTML = matches
+      .map(
+        (u, i) => `
+      <button type="button" class="mention-menu__item ${i === selected ? "is-active" : ""}"
+              role="option" aria-selected="${i === selected}" data-idx="${i}">
+        ${avatar(u.display_name, u.avatar_hue ?? 200, 26, u.avatar_url)}
+        <span class="mention-menu__who">
+          <span class="mention-menu__name">${esc(u.display_name)}</span>
+          <span class="mention-menu__user">@${esc(u.username)}</span>
+        </span>
+      </button>`,
+      )
+      .join("");
+    menu.hidden = false;
+    activePicker = el;
+    positionAtRange(menu, replaceRange);
+    menu.querySelectorAll("[data-idx]").forEach((btn) => {
+      btn.addEventListener("mousedown", (evt) => {
+        evt.preventDefault();
+        pick(Number(btn.dataset.idx));
+      });
+    });
+  };
+
+  const update = async () => {
+    if (!activeUser) return closeMenu();
+    const sel = window.getSelection();
+    if (!sel || !sel.rangeCount || !sel.isCollapsed) {
+      if (isOpen()) closeMenu();
+      return;
+    }
+    const range = sel.getRangeAt(0);
+    const node = range.startContainer;
+    if (node.nodeType !== 3 || !el.contains(node)) {
+      if (isOpen()) closeMenu();
+      return;
+    }
+    const head = (node.nodeValue || "").slice(0, range.startOffset).replace(/\u00A0/g, " ");
+    const m = head.match(TRIGGER_RE);
+    if (!m) {
+      if (isOpen()) closeMenu();
+      return;
+    }
+    const query = m[1] || "";
+    const rep = document.createRange();
+    rep.setStart(node, range.startOffset - query.length - 1);
+    rep.setEnd(node, range.startOffset);
+    replaceRange = rep;
+
+    const list = candidateList.length ? candidateList : await ensureMentionCandidates();
+    const q = query.toLowerCase();
+    matches = list
+      .filter((u) => {
+        if (!q) return true;
+        return (
+          String(u.username || "").toLowerCase().includes(q) ||
+          String(u.display_name || "").toLowerCase().includes(q)
+        );
+      })
+      .slice(0, 8);
+    selected = 0;
+    renderList();
+  };
+
+  const onKeyDown = (evt) => {
+    if (!isOpen()) return;
+    if (evt.key === "ArrowDown") {
+      evt.preventDefault();
+      evt.stopImmediatePropagation();
+      selected = (selected + 1) % matches.length;
+      renderList();
+    } else if (evt.key === "ArrowUp") {
+      evt.preventDefault();
+      evt.stopImmediatePropagation();
+      selected = (selected - 1 + matches.length) % matches.length;
+      renderList();
+    } else if (evt.key === "Enter" || evt.key === "Tab") {
+      if (evt.isComposing) return;
+      evt.preventDefault();
+      evt.stopImmediatePropagation();
+      pick(selected);
+    } else if (evt.key === "Escape") {
+      evt.preventDefault();
+      evt.stopImmediatePropagation();
+      closeMenu();
+    }
+  };
+
+  const onBlur = () => {
+    if (isOpen()) setTimeout(() => { if (activePicker === el) closeMenu(); }, 120);
+  };
+
+  el.addEventListener("input", update);
+  el.addEventListener("keyup", update);
+  el.addEventListener("click", update);
+  el.addEventListener("keydown", onKeyDown);
+  el.addEventListener("blur", onBlur);
+
+  return {
+    trigger() {
+      el.focus();
+      document.execCommand("insertText", false, "@");
+      update();
+    },
+    destroy() {
+      el.removeEventListener("input", update);
+      el.removeEventListener("keyup", update);
+      el.removeEventListener("click", update);
+      el.removeEventListener("keydown", onKeyDown);
+      el.removeEventListener("blur", onBlur);
+      if (activePicker === el) closeMenu();
+    },
+  };
+}
+
 // ── 顶栏 @ 提及收件箱 ────────────────────────────────────────────────────
 
 export async function openMentionInbox({ onUnreadChange } = {}) {

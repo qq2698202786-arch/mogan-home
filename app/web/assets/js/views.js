@@ -8,13 +8,19 @@
 
 import { api, ApiError, can, onAppEvent } from "./api.js";
 import { createEarth } from "./earth.js";
+import { createRichEditor } from "./editor.js";
 import { createSky } from "./sky.js";
 import { renderStory } from "./story.js";
 import { c, hrefAttrs, html, imageUrl, list, rich, text } from "./content.js";
 import {
-  avatar, clock, closeModal, empty, esc, fromNow, mdLite, openModal, skeleton, toast, val,
+  avatar, clock, closeModal, empty, esc, fromNow, mdLite, openImageLightbox, openModal, skeleton, toast, val,
 } from "./ui.js";
-import { attachMentionPicker, mentionsMe, renderMentionsText } from "./mentions.js";
+import {
+  attachEditableMentionPicker,
+  attachMentionPicker,
+  mentionsMe,
+  renderMentionsText,
+} from "./mentions.js";
 
 // 注意参数顺序：调用点统一写成 $("#id", root)，所以 selector 在前。
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -1144,8 +1150,8 @@ export async function renderThread(root, params, ctx) {
             thread.locked
               ? '<div class="empty">该主题已锁定，不能回复。</div>'
               : ctx.user
-                ? `<div class="card"><div class="field"><label for="reply-body">回复</label>
-                     <textarea class="textarea" id="reply-body" placeholder="写下你的看法…支持 **粗体**、\`代码\`、\`\`\`代码块\`\`\`"></textarea>
+                ? `<div class="card"><div class="field"><label>回复</label>
+                     <div id="reply-editor"></div>
                    </div>
                    <div style="display:flex;justify-content:flex-end;margin-top:12px">
                      <button class="btn btn--primary" id="reply-submit">发布回复</button>
@@ -1157,15 +1163,39 @@ export async function renderThread(root, params, ctx) {
 
     loginLink(ctx, root);
 
-    const replyBox = $("#reply-body", root);
-    const detachReplyMention = replyBox ? attachMentionPicker(replyBox) : null;
-    ctx.onLeave = () => detachReplyMention?.();
+    // 点击正文或回复里的内联图片放大预览
+    root.addEventListener("click", (evt) => {
+      if (evt.target.matches(".post-body img.md-img, .reply__text img.md-img")) {
+        openImageLightbox(evt.target.getAttribute("src"), evt.target.getAttribute("alt") || "");
+      }
+    });
+
+    const uploadForumImg = async (file) => {
+      const form = new FormData();
+      form.append("file", file);
+      const res = await api.uploadForumImage(form);
+      return res.url;
+    };
+
+    const replyHost = $("#reply-editor", root);
+    const replyEditor = replyHost
+      ? createRichEditor(replyHost, {
+          placeholder: "写下你的回复…支持标题、列表、表格、代码块、@提及，或 Ctrl+V 粘贴截图",
+          minHeight: 140,
+          uploadImage: uploadForumImg,
+          attachMention: attachEditableMentionPicker,
+        })
+      : null;
+    if (replyEditor) {
+      ctx.onLeave = () => replyEditor.destroy();
+    }
 
     $("#reply-submit", root)?.addEventListener("click", async () => {
-      const body = $("#reply-body", root).value.trim();
+      const body = replyEditor ? replyEditor.getMarkdown() : "";
       if (!body) return toast("回复不能为空", "error");
       try {
         await api.reply(thread.id, body);
+        replyEditor?.destroy();
         toast("回复已发布");
         await renderThread(root, params, ctx);
       } catch (err) {
@@ -1230,25 +1260,36 @@ async function openThreadComposer(ctx, presetCategory) {
        <div class="field"><label for="t-title">标题</label>
          <input class="input" id="t-title" maxlength="120" placeholder="例如：GeoCard 的 bbox 为什么要求 4~6 个数字？" />
        </div>
-       <div class="field"><label for="t-body">正文</label>
-         <textarea class="textarea" id="t-body" style="min-height:160px" placeholder="支持 **粗体**、\`行内代码\`、\`\`\`代码块\`\`\`"></textarea>
-       </div>
-     </div>
-     <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:18px">
-       <button class="btn" data-close>取消</button>
-       <button class="btn btn--primary" id="t-submit">发布</button>
-     </div>`,
+        <div class="field"><label>正文</label>
+          <div id="t-editor"></div>
+        </div>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:18px">
+        <button class="btn" data-close>取消</button>
+        <button class="btn btn--primary" id="t-submit">发布</button>
+      </div>`,
     {
       wide: true,
       onMount(view) {
-        const detachThreadMention = attachMentionPicker(view.querySelector("#t-body"));
+        const uploadForumImg = async (file) => {
+          const form = new FormData();
+          form.append("file", file);
+          const res = await api.uploadForumImage(form);
+          return res.url;
+        };
+        const editor = createRichEditor(view.querySelector("#t-editor"), {
+          placeholder: "写下正文…支持标题、列表、表格、代码块、@提及，或直接拖入 / Ctrl+V 粘贴截图",
+          minHeight: 220,
+          uploadImage: uploadForumImg,
+          attachMention: attachEditableMentionPicker,
+        });
         view.querySelector("[data-close]").onclick = () => {
-          detachThreadMention?.();
+          editor.destroy();
           closeModal();
         };
         view.querySelector("#t-submit").addEventListener("click", async () => {
           const title = val(view, "#t-title");
-          const body = val(view, "#t-body");
+          const body = editor.getMarkdown();
           if (title.length < 2) return toast("标题太短", "error");
           if (!body) return toast("正文不能为空", "error");
           try {
@@ -1257,6 +1298,7 @@ async function openThreadComposer(ctx, presetCategory) {
               title,
               body,
             });
+            editor.destroy();
             closeModal();
             toast("主题已发布");
             location.hash = `#/forum/t/${created.id}`;
