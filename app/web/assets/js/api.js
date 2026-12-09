@@ -87,6 +87,7 @@ export const api = {
   thread: (id) => request(`/api/forum/threads/${id}`),
   createThread: (payload) => request("/api/forum/threads", { method: "POST", body: payload }),
   reply: (id, body) => request(`/api/forum/threads/${id}/replies`, { method: "POST", body: { body } }),
+  uploadForumImage: (form) => request("/api/forum/media", { method: "POST", form }),
 
   // 广播
   broadcasts: (params) => request("/api/broadcast/messages" + qs(params)),

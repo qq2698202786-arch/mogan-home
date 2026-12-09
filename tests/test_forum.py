@@ -134,3 +134,43 @@ def test_empty_title_rejected(client, clean_db, as_user):
     cid = _category()
     res = client.post("/api/forum/threads", json={"category_id": cid, "title": "x", "body": "y"})
     assert res.status_code == 422  # 标题至少 2 字
+
+
+# 1×1 透明 PNG
+_TINY_PNG = (
+    b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+    b"\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\rIDATx\x9cc`\x00\x01"
+    b"\x00\x00\x05\x00\x01\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82"
+)
+
+
+def test_forum_image_upload_requires_login(client, clean_db):
+    res = client.post("/api/forum/media", files={"file": ("a.png", _TINY_PNG, "image/png")})
+    assert res.status_code == 401
+
+
+def test_forum_image_upload_rejects_svg_and_muted(client, clean_db, as_user):
+    user = as_user("f9")
+    bad = client.post(
+        "/api/forum/media",
+        files={"file": ("x.svg", b"<svg onload=alert(1)/>", "image/svg+xml")},
+    )
+    assert bad.status_code == 415
+
+    with get_db() as conn:
+        conn.execute("UPDATE users SET status = 'muted' WHERE id = ?", (user["id"],))
+    muted = client.post("/api/forum/media", files={"file": ("a.png", _TINY_PNG, "image/png")})
+    assert muted.status_code == 403
+
+
+def test_forum_image_upload_and_serve(client, clean_db, as_user):
+    as_user("f10")
+    res = client.post("/api/forum/media", files={"file": ("shot.png", _TINY_PNG, "image/png")})
+    assert res.status_code == 201, res.text
+    body = res.json()
+    assert body["url"].startswith("/media/")
+    assert body["bytes"] == len(_TINY_PNG)
+
+    fetched = client.get(body["url"])
+    assert fetched.status_code == 200
+    assert fetched.content == _TINY_PNG

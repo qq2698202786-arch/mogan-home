@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 
 from ..db import get_db, insert, query_all, query_one
 from ..models import ReplyIn, ThreadIn
 from ..security import iso, now_utc, require_perm, require_poster
 from ..services import audit, mentions
+from ..services import media as media_service
 
 _moderator = require_perm("content.moderate")
+#: 论坛插图仅收位图（拒绝 SVG，防止同源存储型 XSS）
+FORUM_IMAGE_TYPES = frozenset({"image/jpeg", "image/png", "image/webp", "image/gif"})
+FORUM_IMAGE_MAX_MB = 10
 
 
 def _shape(row: dict) -> dict:
@@ -227,6 +231,24 @@ def delete_reply(reply_id: int, actor: dict = Depends(_moderator)) -> dict:
         )
         audit.record(actor, "forum.reply.delete", f"reply:{reply_id}", row["body"][:80], conn=conn)
     return {"ok": True}
+
+
+@router.post("/media", status_code=201)
+async def upload_image(
+    file: UploadFile = File(...),
+    _user: dict = Depends(require_poster),
+) -> dict:
+    """论坛富文本编辑器插图上传：存到 data/media，返回可直接嵌入正文的 /media/ 地址。"""
+    declared = (file.content_type or "").split(";")[0].strip().lower()
+    if declared not in FORUM_IMAGE_TYPES:
+        raise HTTPException(415, "论坛插图只支持 JPG / PNG / WebP / GIF")
+    saved = await media_service.save_upload(file, max_mb=FORUM_IMAGE_MAX_MB)
+    return {
+        "url": f"/media/{saved.filename}",
+        "filename": saved.filename,
+        "mime": saved.mime,
+        "bytes": saved.bytes,
+    }
 
 
 @router.get("/stats")
