@@ -23,7 +23,7 @@ from ..security import (
     require_perm,
     require_user,
 )
-from ..services import audit, sitecfg
+from ..services import audit, mentions, sitecfg
 from ..services import media as media_service
 
 router = APIRouter(prefix="/api/wall", tags=["wall"])
@@ -120,6 +120,14 @@ async def post_text(payload: WallTextIn, request: Request) -> dict:
     post = shape(row or {})
     if status == "approved":
         await emit("wall.post", post)
+        await mentions.notify_mentions(
+            text=post.get("text"),
+            actor_id=user["id"] if user else None,
+            actor_name=post.get("user_name") or post.get("guest_name") or "访客",
+            source_type="wall",
+            source_id=int(post["id"]),
+            target_url="#/wall",
+        )
     return post
 
 
@@ -167,6 +175,14 @@ async def post_media(
     post = shape(row or {})
     if status == "approved":
         await emit("wall.post", post)
+        await mentions.notify_mentions(
+            text=post.get("text"),
+            actor_id=user["id"] if user else None,
+            actor_name=post.get("user_name") or post.get("guest_name") or "访客",
+            source_type="wall",
+            source_id=int(post["id"]),
+            target_url="#/wall",
+        )
     return post
 
 
@@ -218,6 +234,7 @@ async def apply_moderation(post_ids: list[int], action: str, actor: dict) -> int
                 continue
             if action == "delete":
                 conn.execute("DELETE FROM wall_posts WHERE id = ?", (post_id,))
+                mentions.delete_for_source("wall", post_id, conn=conn)
                 media_service.remove(row["media_path"])
             else:
                 if row["status"] == status:
@@ -238,6 +255,15 @@ async def apply_moderation(post_ids: list[int], action: str, actor: dict) -> int
             )
     for post in newly_visible:
         await emit("wall.post", post)
+        if post.get("text"):
+            await mentions.notify_mentions(
+                text=post.get("text"),
+                actor_id=post.get("author_id"),
+                actor_name=post.get("user_name") or post.get("guest_name") or "访客",
+                source_type="wall",
+                source_id=int(post["id"]),
+                target_url="#/wall",
+            )
     if action != "approve" and affected:
         await emit("wall.remove", {"ids": post_ids})
     return affected

@@ -5,6 +5,8 @@
  * 绝不把外部字符串直接拼进 innerHTML。
  */
 
+import { renderMentionsInHtml } from "./mentions.js";
+
 const ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 
 export const esc = (value) =>
@@ -43,70 +45,193 @@ export function avatar(name, hue = 0, size = 30, url = null) {
   return `<span class="avatar" style="background:${bg};width:${size}px;height:${size}px;font-size:${Math.round(size * 0.42)}px">${esc(ch)}</span>`;
 }
 
+const SAFE_IMG_URL = /^(?:\/media\/[A-Za-z0-9._-]+|https?:\/\/[^\s"'<>]+)$/i;
+
 /**
- * 轻量 Markdown：标题、段落、围栏代码、行内代码、粗体、链接。
+ * 轻量富文本 Markdown 渲染：标题、段落、引用、列表/清单、表格、分隔线、
+ * 围栏代码、行内代码、粗体、斜体、删除线、链接、内联图片。
  *
- * 仍然先整体转义再套结构，所以不存在注入风险。
- * 输出是**块级** HTML（<p>/<h2>/<pre>），调用方不要再用 <p> 包裹。
+ * 仍然先整体转义再套结构，且图片与链接地址都做白名单校验，不存在 XSS 注入风险。
+ * 输出是**块级** HTML（<p>/<h2>/<pre>/<table> 等），调用方不要再用 <p> 包裹。
  */
-export function mdLite(text) {
-  const raw = esc(text || "");
-
-  // 行内元素：代码 → 粗体 → 链接 → 换行
-  const inline = (line) =>
-    line
-      .replace(/`([^`\n]+)`/g, "<code>$1</code>")
+export function mdLite(text, { transformInline } = {}) {
+  const inline = (rawLine) => {
+    const tokens = [];
+    const hold = (html) => {
+      tokens.push(html);
+      return `\u0000T${tokens.length - 1}\u0000`;
+    };
+    let s = esc(rawLine || "");
+    // 行内代码先占位，避免内部符号被后续规则误处理
+    s = s.replace(/`([^`\n]+)`/g, (_, code) => hold(`<code>${code}</code>`));
+    // 内联图片：![说明](/media/xxx.png) 或 ![说明|50%](/media/xxx.png)
+    s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (full, altRaw, url) => {
+      if (!SAFE_IMG_URL.test(url)) return full;
+      const parts = altRaw.split("|");
+      const width = parts.length > 1 && /^(?:50|75|100)%$/.test(parts[parts.length - 1].trim())
+        ? parts.pop().trim()
+        : "";
+      const alt = parts.join("|").trim();
+      const style = width ? ` style="width:${width}"` : "";
+      return hold(`<img class="md-img" src="${url}" alt="${alt}" loading="lazy" decoding="async"${style} />`);
+    });
+    // 带文案的链接：[标题](https://...)
+    s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, (_, label, url) =>
+      hold(`<a href="${url}" target="_blank" rel="noopener">${label}</a>`),
+    );
+    // 裸链接
+    s = s.replace(/(https?:\/\/[^\s<]+)/g, (url) =>
+      hold(`<a href="${url}" target="_blank" rel="noopener">${url}</a>`),
+    );
+    s = s
       .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
-      .replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>')
-      .replace(/\n/g, "<br>");
+      .replace(/~~([^~\n]+)~~/g, "<del>$1</del>")
+      .replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, "$1<em>$2</em>");
+    s = renderMentionsInHtml(s);
+    if (typeof transformInline === "function") s = transformInline(s);
+    return s.replace(/\u0000T(\d+)\u0000/g, (_, idx) => tokens[Number(idx)]);
+  };
 
+  const lines = String(text || "").replace(/\r\n/g, "\n").split("\n");
   const out = [];
-  let para = [];
-  let code = null; // 非 null 表示正处于围栏代码块内
+  let i = 0;
 
-  const flushPara = () => {
-    if (para.length) {
-      out.push(`<p>${inline(para.join("\n"))}</p>`);
-      para = [];
-    }
-  };
-  const flushCode = () => {
-    if (code !== null) {
-      out.push(`<pre>${code.join("\n")}</pre>`);
-      code = null;
-    }
-  };
+  while (i < lines.length) {
+    const line = lines[i];
 
-  for (const line of raw.split("\n")) {
+    // 围栏代码块
     if (line.trim().startsWith("```")) {
-      if (code === null) {
-        flushPara();
-        code = [];
-      } else {
-        flushCode();
+      const code = [];
+      i += 1;
+      while (i < lines.length && !lines[i].trim().startsWith("```")) {
+        code.push(esc(lines[i]));
+        i += 1;
       }
+      i += 1;
+      out.push(`<pre><code>${code.join("\n")}</code></pre>`);
       continue;
     }
-    if (code !== null) {
-      code.push(line);
+
+    if (!line.trim()) {
+      i += 1;
       continue;
     }
+
+    // 分隔线
+    if (/^-{3,}$/.test(line.trim())) {
+      out.push("<hr />");
+      i += 1;
+      continue;
+    }
+
+    // 标题
     const heading = line.match(/^(#{2,4})\s+(.*)$/);
     if (heading) {
-      flushPara();
       const level = heading[1].length;
       out.push(`<h${level}>${inline(heading[2])}</h${level}>`);
+      i += 1;
       continue;
     }
-    if (!line.trim()) {
-      flushPara();
+
+    // 引用块
+    if (line.trim().startsWith(">")) {
+      const q = [];
+      while (i < lines.length && lines[i].trim().startsWith(">")) {
+        q.push(inline(lines[i].replace(/^\s*>\s?/, "")));
+        i += 1;
+      }
+      out.push(`<blockquote><p>${q.join("<br>")}</p></blockquote>`);
       continue;
     }
-    para.push(line);
+
+    // 表格
+    if (
+      line.includes("|") &&
+      i + 1 < lines.length &&
+      /^\s*\|?\s*[-:]+[-|\s:]*$/.test(lines[i + 1])
+    ) {
+      const parseRow = (r) =>
+        r.trim().replace(/^\||\|$/g, "").split("|").map((c) => inline(c.trim()));
+      const headers = parseRow(line);
+      i += 2;
+      const rows = [];
+      while (i < lines.length && lines[i].includes("|") && lines[i].trim()) {
+        rows.push(parseRow(lines[i]));
+        i += 1;
+      }
+      out.push(
+        `<div class="md-table-wrap"><table><thead><tr>${headers.map((c) => `<th>${c}</th>`).join("")}</tr></thead>` +
+          `<tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`,
+      );
+      continue;
+    }
+
+    // 无序列表 / 待办清单
+    if (/^\s*[-*]\s+/.test(line)) {
+      const items = [];
+      while (i < lines.length && /^\s*[-*]\s+/.test(lines[i])) {
+        const rawItem = lines[i].replace(/^\s*[-*]\s+/, "");
+        const task = rawItem.match(/^\[(x|X| )\]\s+(.*)$/);
+        if (task) {
+          const checked = task[1].toLowerCase() === "x" ? "checked" : "";
+          items.push(`<li class="md-task"><input type="checkbox" ${checked} disabled />${inline(task[2])}</li>`);
+        } else {
+          items.push(`<li>${inline(rawItem)}</li>`);
+        }
+        i += 1;
+      }
+      out.push(`<ul>${items.join("")}</ul>`);
+      continue;
+    }
+
+    // 有序列表
+    if (/^\s*\d+\.\s+/.test(line)) {
+      const items = [];
+      while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
+        items.push(`<li>${inline(lines[i].replace(/^\s*\d+\.\s+/, ""))}</li>`);
+        i += 1;
+      }
+      out.push(`<ol>${items.join("")}</ol>`);
+      continue;
+    }
+
+    // 普通段落
+    const para = [];
+    while (
+      i < lines.length &&
+      lines[i].trim() &&
+      !lines[i].trim().startsWith("```") &&
+      !/^-{3,}$/.test(lines[i].trim()) &&
+      !/^(#{2,4})\s+/.test(lines[i]) &&
+      !lines[i].trim().startsWith(">") &&
+      !/^\s*[-*]\s+/.test(lines[i]) &&
+      !/^\s*\d+\.\s+/.test(lines[i])
+    ) {
+      para.push(inline(lines[i]));
+      i += 1;
+    }
+    out.push(`<p>${para.join("<br>")}</p>`);
   }
-  flushCode();
-  flushPara();
+
   return out.join("");
+}
+
+/** 点击正文内联图片放大查看 */
+export function openImageLightbox(src, alt = "") {
+  if (!SAFE_IMG_URL.test(src || "")) return;
+  const box = document.createElement("div");
+  box.className = "img-lightbox";
+  box.setAttribute("role", "dialog");
+  box.setAttribute("aria-modal", "true");
+  box.innerHTML = `<img src="${esc(src)}" alt="${esc(alt)}" />`;
+  const close = () => {
+    box.remove();
+    document.removeEventListener("keydown", onKey);
+  };
+  const onKey = (evt) => { if (evt.key === "Escape") close(); };
+  box.addEventListener("click", close);
+  document.addEventListener("keydown", onKey);
+  document.body.appendChild(box);
 }
 
 // ── 提示 ────────────────────────────────────────────────────────────────

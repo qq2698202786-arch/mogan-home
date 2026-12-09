@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 
 from ..db import get_db, insert, query_all, query_one
 from ..models import ReplyIn, ThreadIn
 from ..security import iso, now_utc, require_perm, require_poster
-from ..services import audit
+from ..services import audit, mentions
+from ..services import media as media_service
 
 _moderator = require_perm("content.moderate")
+#: 论坛插图仅收位图（拒绝 SVG，防止同源存储型 XSS）
+FORUM_IMAGE_TYPES = frozenset({"image/jpeg", "image/png", "image/webp", "image/gif"})
+FORUM_IMAGE_MAX_MB = 10
 
 
 def _shape(row: dict) -> dict:
@@ -91,7 +95,7 @@ def thread_detail(thread_id: int) -> dict:
 
 
 @router.post("/threads", status_code=201)
-def create_thread(payload: ThreadIn, user: dict = Depends(require_poster)) -> dict:
+async def create_thread(payload: ThreadIn, user: dict = Depends(require_poster)) -> dict:
     now = iso(now_utc())
     with get_db() as conn:
         cat = query_one(
@@ -107,14 +111,27 @@ def create_thread(payload: ThreadIn, user: dict = Depends(require_poster)) -> di
             (payload.category_id, user["id"], payload.title, payload.body, now, now),
         )
         row = query_one(conn, "SELECT * FROM forum_threads WHERE id = ?", (new_id,))
+    await mentions.notify_mentions(
+        text=f"{payload.title}\n{payload.body}",
+        actor_id=user["id"],
+        actor_name=user["display_name"],
+        source_type="thread",
+        source_id=new_id,
+        target_url=f"#/forum/t/{new_id}",
+        preview_text=f"{payload.title} · {payload.body}",
+    )
     return row or {}
 
 
 @router.post("/threads/{thread_id}/replies", status_code=201)
-def create_reply(thread_id: int, payload: ReplyIn, user: dict = Depends(require_poster)) -> dict:
+async def create_reply(
+    thread_id: int, payload: ReplyIn, user: dict = Depends(require_poster)
+) -> dict:
     now = iso(now_utc())
     with get_db() as conn:
-        thread = query_one(conn, "SELECT id, locked FROM forum_threads WHERE id = ?", (thread_id,))
+        thread = query_one(
+            conn, "SELECT id, title, locked FROM forum_threads WHERE id = ?", (thread_id,)
+        )
         if thread is None:
             raise HTTPException(404, "主题不存在")
         if thread["locked"]:
@@ -136,6 +153,15 @@ def create_reply(thread_id: int, payload: ReplyIn, user: dict = Depends(require_
                FROM forum_replies r LEFT JOIN users u ON u.id = r.author_id WHERE r.id = ?""",
             (new_id,),
         )
+    await mentions.notify_mentions(
+        text=payload.body,
+        actor_id=user["id"],
+        actor_name=user["display_name"],
+        source_type="reply",
+        source_id=new_id,
+        target_url=f"#/forum/t/{thread_id}",
+        preview_text=f"回复「{thread['title']}」：{payload.body}",
+    )
     return _shape(row or {})
 
 
@@ -172,7 +198,16 @@ def delete_thread(thread_id: int, actor: dict = Depends(_moderator)) -> dict:
         row = query_one(conn, "SELECT title FROM forum_threads WHERE id = ?", (thread_id,))
         if row is None:
             raise HTTPException(404, "主题不存在")
+        reply_ids = [
+            r["id"]
+            for r in query_all(
+                conn, "SELECT id FROM forum_replies WHERE thread_id = ?", (thread_id,)
+            )
+        ]
         conn.execute("DELETE FROM forum_threads WHERE id = ?", (thread_id,))
+        mentions.delete_for_source("thread", thread_id, conn=conn)
+        for rid in reply_ids:
+            mentions.delete_for_source("reply", rid, conn=conn)
         audit.record(actor, "forum.delete", f"thread:{thread_id}", row["title"], conn=conn)
     return {"ok": True}
 
@@ -185,6 +220,7 @@ def delete_reply(reply_id: int, actor: dict = Depends(_moderator)) -> dict:
         if row is None:
             raise HTTPException(404, "回复不存在")
         conn.execute("DELETE FROM forum_replies WHERE id = ?", (reply_id,))
+        mentions.delete_for_source("reply", reply_id, conn=conn)
         conn.execute(
             """UPDATE forum_threads SET
                  reply_count = (SELECT COUNT(*) FROM forum_replies WHERE thread_id = :t),
@@ -195,6 +231,24 @@ def delete_reply(reply_id: int, actor: dict = Depends(_moderator)) -> dict:
         )
         audit.record(actor, "forum.reply.delete", f"reply:{reply_id}", row["body"][:80], conn=conn)
     return {"ok": True}
+
+
+@router.post("/media", status_code=201)
+async def upload_image(
+    file: UploadFile = File(...),
+    _user: dict = Depends(require_poster),
+) -> dict:
+    """论坛富文本编辑器插图上传：存到 data/media，返回可直接嵌入正文的 /media/ 地址。"""
+    declared = (file.content_type or "").split(";")[0].strip().lower()
+    if declared not in FORUM_IMAGE_TYPES:
+        raise HTTPException(415, "论坛插图只支持 JPG / PNG / WebP / GIF")
+    saved = await media_service.save_upload(file, max_mb=FORUM_IMAGE_MAX_MB)
+    return {
+        "url": f"/media/{saved.filename}",
+        "filename": saved.filename,
+        "mime": saved.mime,
+        "bytes": saved.bytes,
+    }
 
 
 @router.get("/stats")

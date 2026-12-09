@@ -14,7 +14,7 @@ from typing import Any
 from ..db import get_db, insert, query_all, query_one
 from ..events import emit
 from ..security import iso, now_utc
-from . import geo
+from . import geo, mentions
 
 ROOM_PATTERN = re.compile(r"^[a-z0-9_-]{1,32}$")
 MAX_HISTORY = 200
@@ -78,6 +78,14 @@ def _avatar(author_id: int | None) -> tuple[int | None, str | None]:
 
 async def publish_message(message: dict[str, Any]) -> None:
     await emit("chat.message", message)
+    await mentions.notify_mentions(
+        text=message.get("body"),
+        actor_id=message.get("author_id"),
+        actor_name=message.get("display_name") or "成员",
+        source_type="chat",
+        source_id=int(message["id"]),
+        target_url="#/chat",
+    )
 
 
 def recent(room: str = "lobby", limit: int = 60) -> list[dict[str, Any]]:
@@ -109,6 +117,7 @@ def delete_message(message_id: int) -> dict[str, Any] | None:
         row = query_one(conn, "SELECT * FROM chat_messages WHERE id = ?", (message_id,))
         if row:
             conn.execute("DELETE FROM chat_messages WHERE id = ?", (message_id,))
+            mentions.delete_for_source("chat", message_id, conn=conn)
     return row
 
 

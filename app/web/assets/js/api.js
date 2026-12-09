@@ -87,6 +87,7 @@ export const api = {
   thread: (id) => request(`/api/forum/threads/${id}`),
   createThread: (payload) => request("/api/forum/threads", { method: "POST", body: payload }),
   reply: (id, body) => request(`/api/forum/threads/${id}/replies`, { method: "POST", body: { body } }),
+  uploadForumImage: (form) => request("/api/forum/media", { method: "POST", form }),
 
   // 广播
   broadcasts: (params) => request("/api/broadcast/messages" + qs(params)),
@@ -134,6 +135,12 @@ export const api = {
   chatGeo: () => request("/api/chat/geo"),
   deleteChat: (id) => request(`/api/chat/messages/${id}`, { method: "DELETE" }),
   chatSshInfo: () => request("/api/chat/ssh"),
+
+  // @提及
+  mentions: (params) => request("/api/mentions" + qs(params)),
+  mentionCandidates: (params) => request("/api/mentions/candidates" + qs(params)),
+  readMention: (id) => request(`/api/mentions/${id}/read`, { method: "POST" }),
+  readAllMentions: () => request("/api/mentions/read-all", { method: "POST" }),
 };
 
 /** 当前用户是否拥有某项权限（仅用于决定显示哪些按钮；服务端会再校验） */

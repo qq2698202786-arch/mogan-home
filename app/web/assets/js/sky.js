@@ -15,6 +15,7 @@
  */
 
 import { avatar, esc, fromNow } from "./ui.js";
+import { renderMentionsText } from "./mentions.js";
 
 const KIND_ICON = { image: "📷", video: "🎬", audio: "🎙", text: "" };
 const DEPTHS = [
@@ -57,7 +58,7 @@ function cloudContent(p) {
   } else if (p.kind === "audio") {
     media = `<div class="cloud__wave" aria-hidden="true">${"<i></i>".repeat(11)}</div>`;
   }
-  const text = p.text ? `<div class="cloud__text">${esc(p.text)}</div>` : "";
+  const text = p.text ? `<div class="cloud__text">${renderMentionsText(p.text)}</div>` : "";
   return `
     <div class="cloud__inner">
       <div class="cloud__body">

@@ -21,6 +21,7 @@ from ..events import bus, emit
 from ..security import (
     COOKIE_NAME,
     client_ip,
+    current_user,
     ensure_can_post,
     require_perm,
     require_poster,
@@ -213,6 +214,8 @@ async def stream(request: Request, kinds: str = Query("")) -> StreamingResponse:
     对"门户通知"这种单向推送是更合适的选择。
     """
     allow = {k.strip() for k in kinds.split(",") if k.strip()}
+    viewer = current_user(request)
+    viewer_id = viewer["id"] if viewer else None
 
     async def generator():
         yield "retry: 3000\n\n"
@@ -227,6 +230,11 @@ async def stream(request: Request, kinds: str = Query("")) -> StreamingResponse:
                     yield ": ping\n\n"
                     continue
                 if allow and event.get("type") not in allow:
+                    continue
+                if event.get("type") == "mention" and (
+                    viewer_id is None or event.get("payload", {}).get("recipient_id") != viewer_id
+                ):
+                    # @提及属于定向通知：只推给对应的已登录接收人，绝不广播给其他人
                     continue
                 yield format_sse(event)
 

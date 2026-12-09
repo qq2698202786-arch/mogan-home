@@ -8,12 +8,19 @@
 
 import { api, ApiError, can, onAppEvent } from "./api.js";
 import { createEarth } from "./earth.js";
+import { createRichEditor } from "./editor.js";
 import { createSky } from "./sky.js";
 import { renderStory } from "./story.js";
 import { c, hrefAttrs, html, imageUrl, list, rich, text } from "./content.js";
 import {
-  avatar, clock, closeModal, empty, esc, fromNow, mdLite, openModal, skeleton, toast, val,
+  avatar, clock, closeModal, empty, esc, fromNow, mdLite, openImageLightbox, openModal, skeleton, toast, val,
 } from "./ui.js";
+import {
+  attachEditableMentionPicker,
+  attachMentionPicker,
+  mentionsMe,
+  renderMentionsText,
+} from "./mentions.js";
 
 // 注意参数顺序：调用点统一写成 $("#id", root)，所以 selector 在前。
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -727,7 +734,7 @@ function wallCard(p) {
         ${p.mood ? `<span class="tag">${esc(p.mood)}</span>` : ""}
         <span class="wall-card__time">${esc(fromNow(p.created_at))}</span>
       </div>
-      ${p.text ? `<div class="wall-card__text">${esc(p.text)}</div>` : ""}
+      ${p.text ? `<div class="wall-card__text">${renderMentionsText(p.text)}</div>` : ""}
       ${media ? `<div class="wall-card__media">${media}</div>` : ""}
       <div class="wall-card__foot">
         <button class="like-btn" data-like="${p.id}" data-liked="${p.liked}">♥ <span data-count>${p.likes ?? 0}</span></button>
@@ -774,7 +781,7 @@ function openCloud(p, ctx, actions, { onClose } = {}) {
        <div class="small muted">${esc(fromNow(p.created_at))}${p.mood ? ` · ${esc(p.mood)}` : ""}${p.kind !== "text" ? ` · ${KIND_LABEL[p.kind]}` : ""}</div></div>
      </div>
      ${media ? `<div class="cloud-detail__media">${media}</div>` : ""}
-     ${p.text ? `<div class="cloud-detail__text">${esc(p.text)}</div>` : ""}
+     ${p.text ? `<div class="cloud-detail__text">${renderMentionsText(p.text)}</div>` : ""}
      <div class="cloud-detail__foot">
        <button class="like-btn" id="cd-like" data-liked="${p.liked}">♥ <span data-count>${p.likes ?? 0}</span></button>
        ${
@@ -827,6 +834,7 @@ function openCloud(p, ctx, actions, { onClose } = {}) {
  */
 function wireComposer(root, ctx, onPosted) {
   const textarea = $("#wall-text", root);
+  const detachMention = ctx.user ? attachMentionPicker(textarea) : null;
   const box = $("#wall-attachment", root);
   let mood = null;
   let attachment = null; // { file, kind, url, seconds }
@@ -976,6 +984,7 @@ function wireComposer(root, ctx, onPosted) {
 
   return {
     dispose() {
+      detachMention?.();
       if (recorder && recorder.state !== "inactive") {
         recorder.onstop = null;
         recorder.stop();
@@ -1141,8 +1150,8 @@ export async function renderThread(root, params, ctx) {
             thread.locked
               ? '<div class="empty">该主题已锁定，不能回复。</div>'
               : ctx.user
-                ? `<div class="card"><div class="field"><label for="reply-body">回复</label>
-                     <textarea class="textarea" id="reply-body" placeholder="写下你的看法…支持 **粗体**、\`代码\`、\`\`\`代码块\`\`\`"></textarea>
+                ? `<div class="card"><div class="field"><label>回复</label>
+                     <div id="reply-editor"></div>
                    </div>
                    <div style="display:flex;justify-content:flex-end;margin-top:12px">
                      <button class="btn btn--primary" id="reply-submit">发布回复</button>
@@ -1154,11 +1163,39 @@ export async function renderThread(root, params, ctx) {
 
     loginLink(ctx, root);
 
+    // 点击正文或回复里的内联图片放大预览
+    root.addEventListener("click", (evt) => {
+      if (evt.target.matches(".post-body img.md-img, .reply__text img.md-img")) {
+        openImageLightbox(evt.target.getAttribute("src"), evt.target.getAttribute("alt") || "");
+      }
+    });
+
+    const uploadForumImg = async (file) => {
+      const form = new FormData();
+      form.append("file", file);
+      const res = await api.uploadForumImage(form);
+      return res.url;
+    };
+
+    const replyHost = $("#reply-editor", root);
+    const replyEditor = replyHost
+      ? createRichEditor(replyHost, {
+          placeholder: "写下你的回复…支持标题、列表、表格、代码块、@提及，或 Ctrl+V 粘贴截图",
+          minHeight: 140,
+          uploadImage: uploadForumImg,
+          attachMention: attachEditableMentionPicker,
+        })
+      : null;
+    if (replyEditor) {
+      ctx.onLeave = () => replyEditor.destroy();
+    }
+
     $("#reply-submit", root)?.addEventListener("click", async () => {
-      const body = $("#reply-body", root).value.trim();
+      const body = replyEditor ? replyEditor.getMarkdown() : "";
       if (!body) return toast("回复不能为空", "error");
       try {
         await api.reply(thread.id, body);
+        replyEditor?.destroy();
         toast("回复已发布");
         await renderThread(root, params, ctx);
       } catch (err) {
@@ -1223,21 +1260,36 @@ async function openThreadComposer(ctx, presetCategory) {
        <div class="field"><label for="t-title">标题</label>
          <input class="input" id="t-title" maxlength="120" placeholder="例如：GeoCard 的 bbox 为什么要求 4~6 个数字？" />
        </div>
-       <div class="field"><label for="t-body">正文</label>
-         <textarea class="textarea" id="t-body" style="min-height:160px" placeholder="支持 **粗体**、\`行内代码\`、\`\`\`代码块\`\`\`"></textarea>
-       </div>
-     </div>
-     <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:18px">
-       <button class="btn" data-close>取消</button>
-       <button class="btn btn--primary" id="t-submit">发布</button>
-     </div>`,
+        <div class="field"><label>正文</label>
+          <div id="t-editor"></div>
+        </div>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:18px">
+        <button class="btn" data-close>取消</button>
+        <button class="btn btn--primary" id="t-submit">发布</button>
+      </div>`,
     {
       wide: true,
       onMount(view) {
-        view.querySelector("[data-close]").onclick = () => closeModal();
+        const uploadForumImg = async (file) => {
+          const form = new FormData();
+          form.append("file", file);
+          const res = await api.uploadForumImage(form);
+          return res.url;
+        };
+        const editor = createRichEditor(view.querySelector("#t-editor"), {
+          placeholder: "写下正文…支持标题、列表、表格、代码块、@提及，或直接拖入 / Ctrl+V 粘贴截图",
+          minHeight: 220,
+          uploadImage: uploadForumImg,
+          attachMention: attachEditableMentionPicker,
+        });
+        view.querySelector("[data-close]").onclick = () => {
+          editor.destroy();
+          closeModal();
+        };
         view.querySelector("#t-submit").addEventListener("click", async () => {
           const title = val(view, "#t-title");
-          const body = val(view, "#t-body");
+          const body = editor.getMarkdown();
           if (title.length < 2) return toast("标题太短", "error");
           if (!body) return toast("正文不能为空", "error");
           try {
@@ -1246,6 +1298,7 @@ async function openThreadComposer(ctx, presetCategory) {
               title,
               body,
             });
+            editor.destroy();
             closeModal();
             toast("主题已发布");
             location.hash = `#/forum/t/${created.id}`;
@@ -1396,8 +1449,9 @@ export async function renderChat(root, _params, ctx) {
   // ── 对话列表 ──
   const paint = (msg) => {
     const mine = msg.author_id === ctx.user.id;
+    const pingMe = !mine && mentionsMe(msg.body, ctx.user);
     return `
-      <div class="msg ${mine ? "msg--mine" : ""}" data-mid="${msg.id}">
+      <div class="msg ${mine ? "msg--mine" : ""} ${pingMe ? "msg--mention-me" : ""}" data-mid="${msg.id}">
         ${avatar(msg.display_name, msg.avatar_hue ?? (mine ? ctx.user.avatar_hue : 190), 34, msg.avatar_url)}
         <div>
           <div class="msg__head">
@@ -1406,7 +1460,7 @@ export async function renderChat(root, _params, ctx) {
             ${msg.geo?.city ? `<span class="msg__where">📍 ${esc(msg.geo.city)}</span>` : ""}
             ${msg.source === "ssh" ? '<span class="msg__src">ssh</span>' : ""}
           </div>
-          <div class="msg__body">${esc(msg.body)}</div>
+          <div class="msg__body">${renderMentionsText(msg.body, ctx.user)}</div>
         </div>
         ${moderator ? `<button class="btn btn--xs btn--danger msg__del" data-del-msg="${msg.id}" title="删除消息">删除</button>` : ""}
       </div>`;
@@ -1515,6 +1569,12 @@ export async function renderChat(root, _params, ctx) {
 
   const form = $("#chat-form", root);
   const input = $("#chat-text", root);
+  const detachChatMention = attachMentionPicker(input);
+  const prevLeave = ctx.onLeave;
+  ctx.onLeave = () => {
+    detachChatMention?.();
+    prevLeave?.();
+  };
   const send = () => {
     const body = input.value.trim();
     if (!body) return;
