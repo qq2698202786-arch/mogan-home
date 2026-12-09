@@ -248,6 +248,8 @@ MOGAN_SECRET_KEY=$(python -c "import secrets;print(secrets.token_urlsafe(48))")
 
 ## 8. 部署
 
+> 线上实例（阿里云 `share-storage`，`47.107.61.86`）的实际目录布局、一键发版脚本与回滚步骤见 [docs/DEPLOY.md](docs/DEPLOY.md)；本地一条命令：`.\scripts\deploy.ps1`。
+
 ### 8.1 Docker（推荐）
 
 ```bash

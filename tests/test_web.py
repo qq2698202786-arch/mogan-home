@@ -54,6 +54,14 @@ def test_css_is_reachable_and_balanced(client, clean_db):
     assert "--bamboo" in css and "--paper" in css
 
 
+def test_static_assets_must_be_revalidated(client, clean_db):
+    """升级后浏览器不能继续跑旧 JS：HTML 与 assets 都要回源验证。"""
+    for path in ("/", "/some/unknown/page", "/assets/js/app.js", "/assets/css/app.css"):
+        res = client.get(path)
+        assert res.status_code == 200, path
+        assert res.headers.get("cache-control") == "no-cache", path
+
+
 def test_spa_fallback_returns_index_for_unknown_page(client, clean_db):
     res = client.get("/some/unknown/page")
     assert res.status_code == 200

@@ -72,6 +72,20 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 await server.wait_closed()
 
 
+class RevalidatingStaticFiles(StaticFiles):
+    """静态前端一律要求回源验证。
+
+    前端没有构建步骤，文件名里没有内容 hash：浏览器若按启发式缓存，
+    升级后可能继续跑旧 JS（管理台看不到新字段，正是这样踩过一次）。
+    no-cache = 允许缓存，但每次使用前必须用 ETag 回源确认；未变时只有 304。
+    """
+
+    async def get_response(self, path: str, scope):
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 def create_app() -> FastAPI:
     app = FastAPI(
         title=settings.app_name,
@@ -118,11 +132,14 @@ def create_app() -> FastAPI:
     # ── 静态前端 ────────────────────────────────────────────────────────
     assets = settings.web_dir / "assets"
     if assets.is_dir():
-        app.mount("/assets", StaticFiles(directory=assets), name="assets")
+        app.mount("/assets", RevalidatingStaticFiles(directory=assets), name="assets")
 
     @app.get("/", include_in_schema=False)
     def index() -> FileResponse:
-        return FileResponse(settings.web_dir / "index.html")
+        return FileResponse(
+            settings.web_dir / "index.html",
+            headers={"Cache-Control": "no-cache"},
+        )
 
     @app.exception_handler(HTTPException)
     async def http_error(request: Request, exc: HTTPException):
@@ -140,7 +157,10 @@ def create_app() -> FastAPI:
         """未知路径回落到首页（前端用 hash 路由，不需要服务端路由表）。"""
         if full_path.startswith(("api/", "media/", "assets/")):
             raise HTTPException(404, "未找到")
-        return FileResponse(settings.web_dir / "index.html")
+        return FileResponse(
+            settings.web_dir / "index.html",
+            headers={"Cache-Control": "no-cache"},
+        )
 
     return app
 

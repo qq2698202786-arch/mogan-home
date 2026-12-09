@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import io
 
+from app.db import dump_json, get_db
+from app.security import iso, now_utc
 from app.services import content
 
 
@@ -124,7 +126,7 @@ def _story_item(**over):
         "chapter": "",
         "title": "新的一章",
         "body": "正文",
-        "image": "",
+        "images": [],
         "video": "",
         "caption": "",
         "style": "normal",
@@ -147,7 +149,7 @@ def test_story_defaults_are_public_and_well_formed(client, clean_db):
 def test_story_accepts_media_and_rejects_bad_video(client, clean_db, as_user):
     as_user("boss", role="admin")
     ok = [
-        _story_item(video="/media/abcDEF_12-x.mp4", image="/media/poster.jpg", style="milestone"),
+        _story_item(video="/media/abcDEF_12-x.mp4", images=["/media/poster.jpg"], style="milestone"),
         _story_item(video="https://cdn.example.com/clip.webm"),
     ]
     res = client.put("/api/admin/content", json={"values": {"about.story": ok}})
@@ -179,6 +181,67 @@ def test_story_has_its_own_item_cap(client, clean_db, as_user):
     )
     # 其他列表仍是默认上限
     assert content.FIELDS["home.features"].max_items == content.LIST_MAX
+
+
+def test_story_images_accepts_six_and_rejects_more(client, clean_db, as_user):
+    as_user("boss", role="admin")
+    six = [f"/media/pic_{i}.jpg" for i in range(6)]
+    res = client.put("/api/admin/content", json={"values": {"about.story": [_story_item(images=six)]}})
+    assert res.status_code == 200, res.text
+    assert client.get("/api/content").json()["values"]["about.story"][0]["images"] == six
+
+    # 空串只是"还没填"，存的时候丢掉，不占名额
+    res = client.put(
+        "/api/admin/content",
+        json={"values": {"about.story": [_story_item(images=["", "/media/pic_0.jpg", ""])]}},
+    )
+    assert res.status_code == 200, res.text
+    saved = client.get("/api/content").json()["values"]["about.story"][0]["images"]
+    assert saved == ["/media/pic_0.jpg"]
+
+    for bad in (
+        six + ["/media/pic_6.jpg"],  # 超过 6 张
+        ["javascript:alert(1)"],  # 不是图片地址
+        ["/media/notes.pdf"],  # 后缀不对
+        ["http://example.com/a.jpg"],  # 非 https 外链
+        "not-a-list",  # 不是数组
+    ):
+        res = client.put(
+            "/api/admin/content", json={"values": {"about.story": [_story_item(images=bad)]}}
+        )
+        assert res.status_code == 400, (bad, res.text)
+
+
+def test_legacy_single_image_is_read_as_images(client, clean_db, as_user):
+    """升级前只存了单个 image：读出来要折成 images，并且能原样再保存。"""
+    legacy = [
+        {
+            "year": "2024",
+            "chapter": "",
+            "title": "旧条目",
+            "body": "",
+            "image": "/media/oldpic.jpg",
+            "video": "",
+            "caption": "旧图",
+            "style": "normal",
+        }
+    ]
+    with get_db() as conn:
+        conn.execute(
+            "INSERT INTO site_content (key, value, updated_at, updated_by) VALUES (?,?,?,?)",
+            ("about.story", dump_json(legacy), iso(now_utc()), None),
+        )
+    item = client.get("/api/content").json()["values"]["about.story"][0]
+    assert item["images"] == ["/media/oldpic.jpg"]
+    assert "image" not in item
+
+    # 管理台拿到的也是规范化后的结构；原样保存不能因为"未知字段 image"报错
+    as_user("boss", role="admin")
+    page = next(p for p in client.get("/api/admin/content").json()["pages"] if p["key"] == "about")
+    field = next(f for f in page["fields"] if f["key"] == "about.story")
+    assert field["value"][0]["images"] == ["/media/oldpic.jpg"]
+    res = client.put("/api/admin/content", json={"values": {"about.story": field["value"]}})
+    assert res.status_code == 200, res.text
 
 
 def test_media_upload_accepts_video_and_image_but_not_audio(client, clean_db, as_user):
