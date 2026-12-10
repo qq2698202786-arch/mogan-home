@@ -33,3 +33,83 @@ def test_static_mounted_games_are_served(client, clean_db):
         res = client.get(f"/games/{slug}/")
         assert res.status_code == 200, slug
         assert "<html" in res.text.lower() or "<!doctype" in res.text.lower()
+
+
+# ── 反代 forward_auth 校验门 /api/games/gate ─────────────────────────────
+
+
+def test_gate_rejects_anonymous(client, clean_db):
+    assert client.get("/api/games/gate").status_code == 401
+
+
+def test_gate_allows_logged_in_member(client, clean_db, as_user):
+    as_user("gamer1")
+    res = client.get("/api/games/gate")
+    assert res.status_code == 204
+    assert res.content == b""
+
+
+def test_gate_closed_when_games_disabled(client, clean_db, as_user):
+    as_user("gamer2")
+    sitecfg.update({"games_enabled": False}, actor_id=None)
+    assert client.get("/api/games/gate").status_code == 403
+
+
+def test_gate_rejects_banned_member(client, clean_db, as_user):
+    from app.db import get_db
+
+    as_user("gamer3")
+    with get_db() as conn:
+        conn.execute("UPDATE users SET status = 'banned' WHERE username = 'gamer3'")
+    assert client.get("/api/games/gate").status_code == 401
+
+
+# ── 在线探测：经反代暴露时直连本机服务端口 ───────────────────────────────
+
+
+def _patch_settings(monkeypatch, **changes):
+    import dataclasses
+
+    from app.routers import games as games_router
+
+    monkeypatch.setattr(games_router, "settings", dataclasses.replace(games_router.settings, **changes))
+
+
+def _probes(monkeypatch):
+    from app.routers import games as games_router
+
+    seen = []
+
+    async def fake_alive(host, port, timeout=0.25):
+        seen.append((host, port))
+        return True
+
+    monkeypatch.setattr(games_router, "_tcp_alive", fake_alive)
+    return seen
+
+
+def test_proxied_game_urls_probe_local_service_ports(client, clean_db, as_user, monkeypatch):
+    _patch_settings(
+        monkeypatch,
+        games_probe_host="127.0.0.1",
+        game_scribblers_url="/arcade/scribblers/",
+        game_tosios_url="https://192.168.100.138:8443/",
+        game_cs16_url="http://192.168.100.138:27016/",
+    )
+    seen = _probes(monkeypatch)
+    as_user("gamer4")
+    items = {i["id"]: i for i in client.get("/api/games").json()["items"]}
+    assert items["scribblers"]["url"] == "/arcade/scribblers/"
+    assert items["tosios"]["url"] == "https://192.168.100.138:8443/"
+    assert items["cs16"]["url"] == "http://192.168.100.138:27016/"
+    assert all(i["status"] == "online" for i in items.values())
+    assert sorted(seen) == [("127.0.0.1", 8091), ("127.0.0.1", 8092), ("127.0.0.1", 27016)]
+
+
+def test_probe_defaults_to_url_host_when_probe_host_unset(client, clean_db, as_user, monkeypatch):
+    _patch_settings(monkeypatch, games_probe_host="", game_tosios_url="http://10.1.2.3:9000/")
+    seen = _probes(monkeypatch)
+    as_user("gamer5")
+    client.get("/api/games")
+    assert ("10.1.2.3", 9000) in seen
+    assert ("testserver", 8091) in seen

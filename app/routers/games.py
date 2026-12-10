@@ -12,7 +12,7 @@ from __future__ import annotations
 import asyncio
 from urllib.parse import urlparse
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
 from ..config import settings
 from ..security import require_user
@@ -22,8 +22,17 @@ router = APIRouter(prefix="/api/games", tags=["games"])
 
 
 def _resolve_service_url(request: Request, explicit_url: str, port: int) -> tuple[str, str, int]:
-    """返回 (前端访问 URL, 探测主机, 探测端口)。"""
+    """返回 (前端访问 URL, 探测主机, 探测端口)。
+
+    设置了 MOGAN_GAMES_PROBE_HOST 时，探测直连该主机上的服务端口：经反代暴露的
+    URL（相对路径 /arcade/... 或反代端口）探到的只是反代本身，不能说明游戏在线。
+    """
     raw = (explicit_url or "").strip()
+    if settings.games_probe_host:
+        if raw:
+            return raw, settings.games_probe_host, port
+        host = request.url.hostname or "127.0.0.1"
+        return f"{request.url.scheme or 'http'}://{host}:{port}/", settings.games_probe_host, port
     if raw:
         parsed = urlparse(raw)
         host = parsed.hostname or request.url.hostname or "127.0.0.1"
@@ -47,6 +56,18 @@ async def _tcp_alive(host: str, port: int, timeout: float = 0.25) -> bool:
         return True
     except Exception:
         return False
+
+
+@router.get("/gate", status_code=204, include_in_schema=False)
+def gate(_user: dict = Depends(require_user)) -> Response:
+    """反代 forward_auth 的校验目标：已登录成员且娱乐中心开启 → 204。
+
+    Caddy 把 /arcade/* 与游戏独立端口的每个请求（含 WebSocket 握手）连同 Cookie
+    先发到这里；未登录 401、已关闭 403，游戏服务本身无需认识门户账号。
+    """
+    if not sitecfg.get("games_enabled"):
+        raise HTTPException(status_code=403, detail="娱乐中心已关闭")
+    return Response(status_code=204)
 
 
 @router.get("")

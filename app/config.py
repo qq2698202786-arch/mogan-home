@@ -126,6 +126,9 @@ class Settings:
     game_scribblers_url: str = os.environ.get("MOGAN_GAME_SCRIBBLERS_URL", "")
     game_tosios_port: int = _int("MOGAN_GAME_TOSIOS_PORT", 8092)
     game_tosios_url: str = os.environ.get("MOGAN_GAME_TOSIOS_URL", "")
+    #: 在线探测打到哪台主机的服务端口（MOGAN_GAME_*_PORT）。游戏经反代暴露时
+    #: （URL 是 /arcade/... 或反代端口）设为 127.0.0.1；留空则沿用 URL 的主机与端口。
+    games_probe_host: str = os.environ.get("MOGAN_GAMES_PROBE_HOST", "").strip()
 
     def ensure_dirs(self) -> None:
         self.data_dir.mkdir(parents=True, exist_ok=True)
