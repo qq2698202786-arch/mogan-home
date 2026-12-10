@@ -118,6 +118,15 @@ class Settings:
     #: 内网用户在地图上的位置："纬度,经度,名称"。默认莫干山。
     geo_home: str = os.environ.get("MOGAN_GEO_HOME", "30.56,119.87,莫干山")
 
+    #: 娱乐中心（#/games）开关与多人联机游戏服务端口 / 自定义地址
+    games_enabled: bool = _bool("MOGAN_GAMES_ENABLED", True)
+    game_cs16_port: int = _int("MOGAN_GAME_CS16_PORT", 27016)
+    game_cs16_url: str = os.environ.get("MOGAN_GAME_CS16_URL", "")
+    game_scribblers_port: int = _int("MOGAN_GAME_SCRIBBLERS_PORT", 8091)
+    game_scribblers_url: str = os.environ.get("MOGAN_GAME_SCRIBBLERS_URL", "")
+    game_tosios_port: int = _int("MOGAN_GAME_TOSIOS_PORT", 8092)
+    game_tosios_url: str = os.environ.get("MOGAN_GAME_TOSIOS_URL", "")
+
     def ensure_dirs(self) -> None:
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.media_dir.mkdir(parents=True, exist_ok=True)

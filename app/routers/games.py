@@ -1,0 +1,162 @@
+"""娱乐中心（#/games）：已挂载开源网页游戏目录与多人联机服务健康探测。
+
+设计原则：
+  · 静态单人经典游戏直接随 /games/<slug>/ 提供，零额外后端开销；
+  · 多人联机服务（Scribble.rs / TOSIOS / Web CS 1.6）作为宿主机/同网段独立服务挂载，
+    接口通过极速并发 TCP 探测返回真实在线状态，未部署或待补资源包时优雅提示；
+  · 仅向已登录成员开放，且支持管理台「站点设置 → 娱乐中心」实时开关。
+"""
+
+from __future__ import annotations
+
+import asyncio
+from urllib.parse import urlparse
+
+from fastapi import APIRouter, Depends, Request
+
+from ..config import settings
+from ..security import require_user
+from ..services import sitecfg
+
+router = APIRouter(prefix="/api/games", tags=["games"])
+
+
+def _resolve_service_url(request: Request, explicit_url: str, port: int) -> tuple[str, str, int]:
+    """返回 (前端访问 URL, 探测主机, 探测端口)。"""
+    raw = (explicit_url or "").strip()
+    if raw:
+        parsed = urlparse(raw)
+        host = parsed.hostname or request.url.hostname or "127.0.0.1"
+        p = parsed.port or (443 if parsed.scheme == "https" else 80)
+        return raw, host, p
+    host = request.url.hostname or "127.0.0.1"
+    scheme = request.url.scheme or "http"
+    return f"{scheme}://{host}:{port}/", host, port
+
+
+async def _tcp_alive(host: str, port: int, timeout: float = 0.25) -> bool:
+    if not host or port <= 0:
+        return False
+    try:
+        _, writer = await asyncio.wait_for(asyncio.open_connection(host, port), timeout=timeout)
+        writer.close()
+        try:
+            await writer.wait_closed()
+        except Exception:
+            pass
+        return True
+    except Exception:
+        return False
+
+
+@router.get("")
+async def list_games(request: Request, _user: dict = Depends(require_user)) -> dict:
+    enabled = sitecfg.get("games_enabled")
+    if not enabled:
+        return {"enabled": False, "items": []}
+
+    cs_url, cs_host, cs_port = _resolve_service_url(request, settings.game_cs16_url, settings.game_cs16_port)
+    sc_url, sc_host, sc_port = _resolve_service_url(
+        request, settings.game_scribblers_url, settings.game_scribblers_port
+    )
+    to_url, to_host, to_port = _resolve_service_url(request, settings.game_tosios_url, settings.game_tosios_port)
+
+    cs_ok, sc_ok, to_ok = await asyncio.gather(
+        _tcp_alive(cs_host, cs_port),
+        _tcp_alive(sc_host, sc_port),
+        _tcp_alive(to_host, to_port),
+    )
+
+    items = [
+        {
+            "id": "cs16",
+            "title": "CS 1.6 网页联机版",
+            "subtitle": "Counter-Strike 1.6 · Xash3D WASM",
+            "category": "multiplayer",
+            "mode_label": "多人 FPS · 最多 16 人",
+            "description": "浏览器直连局域网经典 CS 1.6（de_dust2 / cs_mansion），支持内置切图器与满金开局，无需安装客户端。",
+            "url": cs_url,
+            "embeddable": False,
+            "status": "online" if cs_ok else "setup_required",
+            "status_label": "在线 · 点击开黑" if cs_ok else "已接线 · 待放入资源包",
+            "upstream": "Elkhan-Isayev/cs16-web + Xash3D FWGS",
+            "setup_hint": (
+                "服务端套件已就位在宿主机 /home/mgearth/mogan-games/cs16-web/。"
+                "将合法的 valve/ 与 cstrike/ 打包为 valve.zip（或载入 yohimik/cs-web-server 镜像）后"
+                "执行 ./start.sh 启动 :27016，此处将自动切换为在线状态。"
+            ),
+            "accent": "sky",
+        },
+        {
+            "id": "scribblers",
+            "title": "你画我猜 · Scribble.rs",
+            "subtitle": "多人实时涂鸦猜词大厅",
+            "category": "multiplayer",
+            "mode_label": "多人派对 · 2–16 人",
+            "description": "开源无广告 Skribbl.io，建房发链接即可开玩，支持自定义中文词库与手机/电脑混合联机。",
+            "url": sc_url,
+            "embeddable": True,
+            "status": "online" if sc_ok else "offline",
+            "status_label": "在线 · 实时联机" if sc_ok else "服务未启动",
+            "upstream": "scribble-rs/scribble.rs (BSD-3)",
+            "accent": "bamboo",
+        },
+        {
+            "id": "tosios",
+            "title": "TOSIOS · 像素枪战",
+            "subtitle": "多人实时 .io 俯视角射击",
+            "category": "multiplayer",
+            "mode_label": "多人竞技 · 死斗 / 团战",
+            "description": "快节奏多人 .io 射击游戏，支持 WASD + 鼠标瞄准及移动端摇杆，即开即打、零等待。",
+            "url": to_url,
+            "embeddable": True,
+            "status": "online" if to_ok else "offline",
+            "status_label": "在线 · 实时联机" if to_ok else "服务未启动",
+            "upstream": "halftheopposite/TOSIOS (MIT)",
+            "accent": "amber",
+        },
+        {
+            "id": "2048",
+            "title": "2048",
+            "subtitle": "经典数字合成益智",
+            "category": "solo",
+            "mode_label": "单人休闲 · 键盘 / 触屏",
+            "description": "原版开源 2048，方向键滑动合并方块，离线本地秒开，适合摸鱼五分钟。",
+            "url": "/games/2048/",
+            "embeddable": True,
+            "status": "online",
+            "status_label": "本地即玩",
+            "upstream": "gabrielecirulli/2048 (MIT)",
+            "accent": "sky",
+        },
+        {
+            "id": "tetris",
+            "title": "俄罗斯方块 · Tetris",
+            "subtitle": "极简高速经典方块",
+            "category": "solo",
+            "mode_label": "单人街机 · 方向键 / 空格",
+            "description": "轻量 Canvas 经典俄罗斯方块，零延迟响应，支持实时帧率与分数统计。",
+            "url": "/games/tetris/",
+            "embeddable": True,
+            "status": "online",
+            "status_label": "本地即玩",
+            "upstream": "jakesgordon/javascript-tetris (MIT)",
+            "accent": "bamboo",
+        },
+        {
+            "id": "hextris",
+            "title": "六边形消除 · Hextris",
+            "subtitle": "快节奏旋转三消街机",
+            "category": "solo",
+            "mode_label": "单人街机 · 左右方向键",
+            "description": "受俄罗斯方块启发的快节奏六边形色块消除游戏，考验手速与空间预判。",
+            "url": "/games/hextris/",
+            "embeddable": True,
+            "status": "online",
+            "status_label": "本地即玩",
+            "upstream": "Hextris/hextris (GPLv3)",
+            "accent": "clay",
+        },
+    ]
+
+    return {"enabled": True, "items": items}

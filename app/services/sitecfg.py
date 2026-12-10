@@ -50,6 +50,12 @@ SWITCHES: dict[str, Switch] = {
             "按成员登录地址在地图上显示其消息气泡（城市级精度）",
             True,
         ),
+        Switch(
+            "games_enabled",
+            "娱乐中心",
+            "向已登录成员开放网页游戏与团队联机大厅（#/games）",
+            settings.games_enabled,
+        ),
     )
 }
 

@@ -141,6 +141,9 @@ export const api = {
   mentionCandidates: (params) => request("/api/mentions/candidates" + qs(params)),
   readMention: (id) => request(`/api/mentions/${id}/read`, { method: "POST" }),
   readAllMentions: () => request("/api/mentions/read-all", { method: "POST" }),
+
+  // 娱乐中心
+  games: () => request("/api/games"),
 };
 
 /** 当前用户是否拥有某项权限（仅用于决定显示哪些按钮；服务端会再校验） */

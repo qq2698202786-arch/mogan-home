@@ -23,7 +23,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .config import settings
 from .db import init_db
-from .routers import admin, auth, broadcast, chat, feed, forum, mentions, updates, wall
+from .routers import admin, auth, broadcast, chat, feed, forum, games, mentions, updates, wall
 from .services import content as site_content
 from .services import media as media_service
 
@@ -96,7 +96,7 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
-    for module in (auth, admin, updates, wall, forum, broadcast, chat, feed, mentions):
+    for module in (auth, admin, updates, wall, forum, broadcast, chat, feed, mentions, games):
         app.include_router(module.router)
 
     # ── 媒体 ────────────────────────────────────────────────────────────
@@ -129,10 +129,13 @@ def create_app() -> FastAPI:
             "ssh": bool(getattr(app.state, "ssh_server", None)),
         }
 
-    # ── 静态前端 ────────────────────────────────────────────────────────
+    # ── 静态前端与挂载的开源小游戏 ──────────────────────────────────────
     assets = settings.web_dir / "assets"
     if assets.is_dir():
         app.mount("/assets", RevalidatingStaticFiles(directory=assets), name="assets")
+    games_dir = settings.web_dir / "games"
+    if games_dir.is_dir():
+        app.mount("/games", RevalidatingStaticFiles(directory=games_dir, html=True), name="games")
 
     @app.get("/", include_in_schema=False)
     def index() -> FileResponse:
@@ -155,7 +158,7 @@ def create_app() -> FastAPI:
     @app.get("/{full_path:path}", include_in_schema=False)
     def spa(full_path: str) -> Response:
         """未知路径回落到首页（前端用 hash 路由，不需要服务端路由表）。"""
-        if full_path.startswith(("api/", "media/", "assets/")):
+        if full_path.startswith(("api/", "media/", "assets/", "games/")):
             raise HTTPException(404, "未找到")
         return FileResponse(
             settings.web_dir / "index.html",

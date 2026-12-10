@@ -170,8 +170,24 @@ function paintMentions() {
     });
 }
 
+async function syncGamesNav() {
+  const link = document.getElementById("nav-games");
+  if (!link) return;
+  if (!state.user) {
+    link.hidden = true;
+    return;
+  }
+  try {
+    const res = await api.games();
+    link.hidden = !res?.enabled;
+  } catch {
+    link.hidden = true;
+  }
+}
+
 async function syncMentionsForUser() {
   setMentionUser(state.user);
+  syncGamesNav();
   if (!state.user) {
     state.unreadMentions = 0;
     paintMentions();
@@ -225,6 +241,7 @@ function paintUser() {
         state.user = null;
         state.unreadMentions = 0;
         setMentionUser(null);
+        syncGamesNav();
         paintUser();
         startEvents();
         toast("已退出");
@@ -367,6 +384,7 @@ const ROUTES = [
   { re: /^\/forum\/c\/([^/]+)$/, view: views.renderCategory, nav: "forum", keys: ["slug"] },
   { re: /^\/forum\/t\/(\d+)$/, view: views.renderThread, nav: "forum", keys: ["id"] },
   { re: /^\/chat$/, view: views.renderChat, nav: "chat" },
+  { re: /^\/games$/, view: views.renderGames, nav: "games" },
   { re: /^\/broadcast$/, view: views.renderBroadcast, nav: "broadcast" },
   { re: /^\/about$/, view: views.renderAbout, nav: "about" },
   { re: /^\/admin$/, view: renderAdmin, nav: "admin" },
