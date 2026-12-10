@@ -29,21 +29,90 @@ const state = {
 
 const viewRoot = document.getElementById("view");
 
-// ── 主题 ────────────────────────────────────────────────────────────────
+// ── 主题与四套皮肤（对齐莫干地球设计规范：简约黑 / 商务蓝 / 深空黑 / 简约白）──
 const THEME_KEY = "mogan.theme";
+const SKIN_KEY = "mogan.skin";
+const VALID_SKINS = new Set(["dark", "business", "deepspace", "light"]);
 
-function applyTheme(theme) {
-  document.documentElement.setAttribute("data-theme", theme);
-  localStorage.setItem(THEME_KEY, theme);
+const DEFAULT_ORB_SVG = `<svg class="brand__orb" viewBox="0 0 32 32" aria-hidden="true">
+  <defs>
+    <radialGradient id="mgBrandOrb" cx="38%" cy="32%" r="68%">
+      <stop offset="0%" stop-color="#8ae6ff"/>
+      <stop offset="55%" stop-color="#2f7cff"/>
+      <stop offset="100%" stop-color="#06192f"/>
+    </radialGradient>
+  </defs>
+  <circle cx="16" cy="16" r="13.5" fill="url(#mgBrandOrb)" stroke="rgba(138,230,255,.55)" stroke-width="1"/>
+  <ellipse cx="16" cy="16" rx="13" ry="5" fill="none" stroke="rgba(255,255,255,.35)" stroke-width=".9" transform="rotate(-18 16 16)"/>
+  <circle cx="16" cy="16" r="6.5" fill="none" stroke="rgba(255,255,255,.28)" stroke-width=".9"/>
+</svg>`;
+
+function applySkin(skin) {
+  const key = VALID_SKINS.has(skin) ? skin : "dark";
+  const theme = key === "light" ? "light" : "dark";
+  const root = document.documentElement;
+  root.setAttribute("data-theme", theme);
+  if (key === "business" || key === "deepspace") {
+    root.setAttribute("data-skin", key);
+  } else {
+    root.removeAttribute("data-skin");
+  }
+  try {
+    localStorage.setItem(SKIN_KEY, key);
+    localStorage.setItem(THEME_KEY, theme);
+  } catch { /* ignore storage errors */ }
+  document.querySelectorAll("#skin-menu [data-skin-choice]").forEach((btn) => {
+    btn.setAttribute("aria-checked", String(btn.dataset.skinChoice === key));
+  });
 }
 
 function initTheme() {
-  const saved = localStorage.getItem(THEME_KEY);
-  const preferDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-  applyTheme(saved || (preferDark ? "dark" : "light"));
-  document.getElementById("theme-toggle").addEventListener("click", () => {
-    const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
-    applyTheme(next);
+  let savedSkin = null;
+  let savedTheme = null;
+  try {
+    savedSkin = localStorage.getItem(SKIN_KEY);
+    savedTheme = localStorage.getItem(THEME_KEY);
+  } catch { /* ignore */ }
+  const initial = VALID_SKINS.has(savedSkin) ? savedSkin : savedTheme === "light" ? "light" : "dark";
+  applySkin(initial);
+
+  const toggle = document.getElementById("theme-toggle");
+  const menu = document.getElementById("skin-menu");
+  if (!toggle) return;
+
+  if (!menu) {
+    toggle.addEventListener("click", () => {
+      const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+      applySkin(next);
+    });
+    return;
+  }
+
+  const setOpen = (open) => {
+    menu.hidden = !open;
+    toggle.setAttribute("aria-expanded", String(open));
+  };
+
+  toggle.addEventListener("click", (evt) => {
+    evt.stopPropagation();
+    setOpen(menu.hidden);
+  });
+
+  menu.addEventListener("click", (evt) => {
+    const btn = evt.target.closest("[data-skin-choice]");
+    if (!btn) return;
+    applySkin(btn.dataset.skinChoice);
+    setOpen(false);
+  });
+
+  document.addEventListener("click", (evt) => {
+    if (!menu.hidden && !evt.target.closest("#skin-pick")) setOpen(false);
+  });
+  document.addEventListener("keydown", (evt) => {
+    if (evt.key === "Escape" && !menu.hidden) {
+      setOpen(false);
+      toggle.focus();
+    }
   });
 }
 
@@ -58,7 +127,7 @@ function paintShell() {
   const seal = document.getElementById("brand-seal");
   const logo = imageUrl(c("site.logo"));
   seal.classList.toggle("brand__seal--image", Boolean(logo));
-  seal.innerHTML = logo ? `<img src="${esc(logo)}" alt="" />` : text("site.seal");
+  seal.innerHTML = logo ? `<img src="${esc(logo)}" alt="" />` : DEFAULT_ORB_SVG;
   document.getElementById("meta-description").setAttribute("content", c("site.description"));
   document.querySelector(".brand")?.setAttribute("aria-label", `${c("site.name")} · 返回首页`);
 
@@ -134,11 +203,15 @@ function paintUser() {
     return;
   }
   const u = state.user;
+  const roleBadge =
+    u.role !== "member"
+      ? `<span class="user-pill__role">${{ superadmin: "SUPER", admin: "ADMIN" }[u.role] || "MOD"}</span>`
+      : "";
   slot.innerHTML = `
-    <button class="icon-btn" id="user-menu" style="width:auto;padding:0 6px 0 3px;gap:7px;display:inline-flex;align-items:center;border-radius:999px"
-            title="${esc(u.display_name)}">
+    <button class="user-pill" id="user-menu" type="button" title="${esc(u.display_name)} (@${esc(u.username)})">
       ${avatar(u.display_name, u.avatar_hue, 26, u.avatar_url)}
-      ${u.role !== "member" ? `<span style="font-size:10px;font-weight:700;letter-spacing:.1em;padding-right:8px" class="grad-text">${{ superadmin: "SUPER", admin: "ADMIN" }[u.role] || "MOD"}</span>` : '<span style="width:6px"></span>'}
+      <span class="user-pill__name">${esc(u.display_name)}</span>
+      ${roleBadge}
     </button>`;
   document.getElementById("user-menu").onclick = () =>
     openProfileCenter(state.user, {
