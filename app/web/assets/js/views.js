@@ -268,7 +268,7 @@ export async function renderHome(root, _params, ctx) {
 // ── 动态详情 ────────────────────────────────────────────────────────────
 export async function renderUpdate(root, params) {
   root.innerHTML = `
-    ${crumbs("#/", [{ label: "首页", href: "#/" }, { label: "动态", id: "update-crumb" }])}
+    ${crumbs({ href: "#/", label: "首页" }, "动态", "update-crumb")}
     <article class="post-detail" id="update-body">${skeleton(3)}</article>`;
   try {
     const u = await api.update(params.slug);
@@ -1070,7 +1070,7 @@ async function loadThreads(target, params) {
 
 export async function renderCategory(root, params, ctx) {
   root.innerHTML = `
-    ${crumbs("#/forum", [{ label: "论坛", href: "#/forum" }, { label: "分类", id: "cat-name" }])}
+    ${crumbs({ href: "#/forum", label: "论坛" }, "分类", "cat-name")}
     <div class="page-head">
       <div><div class="eyebrow">Category</div><h1 id="cat-title">加载中…</h1><p id="cat-desc"></p></div>
       <button class="btn btn--primary" id="new-thread">${text("forum.new")}</button>
@@ -1093,20 +1093,19 @@ export async function renderCategory(root, params, ctx) {
 }
 
 export async function renderThread(root, params, ctx) {
-  root.innerHTML = `${crumbs("#/forum", [{ label: "论坛", href: "#/forum" }, { label: "主题" }])}
+  root.innerHTML = `${crumbs({ href: "#/forum", label: "论坛" }, "主题")}
     <div id="thread-body">${skeleton(3)}</div>`;
 
   const moderator = can(ctx.user, "content.moderate");
   try {
     const { thread, replies } = await api.thread(params.id);
     document.title = `${thread.title} · 论坛`;
-    // 拿到主题后补全路径；没有站内上一页时，「← 返回」退回它所在的分类
+    // 拿到主题后，返回按钮指向它所在的分类
     const catHref = thread.category_slug ? `#/forum/c/${encodeURIComponent(thread.category_slug)}` : "#/forum";
-    $(".crumbs", root).outerHTML = crumbs(catHref, [
-      { label: "论坛", href: "#/forum" },
-      ...(thread.category_slug ? [{ label: thread.category_name || "分类", href: catHref }] : []),
-      { label: thread.title },
-    ]);
+    $(".crumbs", root).outerHTML = crumbs(
+      { href: catHref, label: thread.category_slug ? thread.category_name || "分类" : "论坛" },
+      thread.title,
+    );
     $("#thread-body", root).innerHTML = `
       <article class="post-detail">
         <div class="row__meta">
@@ -1886,7 +1885,7 @@ export async function renderGames(root, params, ctx) {
     stageBox.innerHTML = `
       <div class="game-stage">
         <div class="game-stage__bar">
-          ${backLink("#/games", "返回大厅", { className: "btn btn--sm" })}
+          ${backLink({ href: "#/games", label: "娱乐中心" })}
           <div class="game-stage__title">
             <strong>${esc(game.title)}</strong>
             <span class="small muted">${esc(game.subtitle)}</span>

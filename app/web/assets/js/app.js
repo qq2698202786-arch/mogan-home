@@ -6,7 +6,7 @@
  */
 
 import { api, ApiError, can, emitAppEvent, subscribeEvents } from "./api.js";
-import { avatar, backLink, canGoBack, closeModal, esc, openModal, toast } from "./ui.js";
+import { avatar, backLink, canGoBack, closeModal, esc, openModal, previousIs, toast } from "./ui.js";
 import { c, hrefAttrs, imageUrl, list, loadContent, text } from "./content.js";
 import * as views from "./views.js";
 import { renderAdmin } from "./admin.js";
@@ -405,26 +405,32 @@ function paintNav(name) {
   });
 }
 
-/** 给当前历史记录盖上站内序号（mgIdx），供「← 返回」判断上一页是否还在本站 */
+/**
+ * 给当前历史记录盖上站内序号 mgIdx 与上一页路径 mgPrev，供返回按钮判断。
+ * 历史栈是线性的：某条记录之前的记录永远不变，所以 mgPrev 在前进 / 后退 / 刷新后依然准确。
+ */
 let lastIdx = -1;
-function stampHistory() {
+let lastPath = null;
+function stampHistory(path) {
   const current = history.state;
   if (current && Number.isInteger(current.mgIdx)) {
     lastIdx = current.mgIdx; // 前进 / 后退 / 刷新回到已有记录
-    return;
+  } else {
+    lastIdx += 1;
+    try {
+      history.replaceState({ ...(current || {}), mgIdx: lastIdx, mgPrev: lastPath }, "", location.href);
+    } catch { /* 极少数环境禁用 history API：退化为始终直接跳转 */ }
   }
-  lastIdx += 1;
-  try {
-    history.replaceState({ ...(current || {}), mgIdx: lastIdx }, "", location.href);
-  } catch { /* 极少数环境禁用 history API：退化为始终走 fallback */ }
+  lastPath = path;
 }
 
-/** 「← 返回」：有站内上一页就 history.back()，否则按链接本身的 href 去逻辑上一级 */
+/** 返回按钮：上一页正是按钮写的目的地才 history.back()，否则按 href 直接去目的地 */
 function onBackClick(evt) {
   const link = evt.target.closest?.("a[data-back]");
   if (!link || evt.defaultPrevented || evt.button !== 0) return;
   if (evt.metaKey || evt.ctrlKey || evt.shiftKey || evt.altKey) return; // 新标签页打开等，交给浏览器
-  if (canGoBack()) {
+  const back = link.dataset.back === "any" ? canGoBack() : previousIs(link.getAttribute("href"));
+  if (back) {
     evt.preventDefault();
     history.back();
   }
@@ -432,7 +438,7 @@ function onBackClick(evt) {
 
 async function route() {
   const path = currentPath();
-  stampHistory();
+  stampHistory(path);
 
   // 离开上一个视图：清理定时器/连接
   if (typeof state.onLeave === "function") {
@@ -445,8 +451,8 @@ async function route() {
   if (!matched) {
     viewRoot.innerHTML = `
       <div class="page-head"><div><h1>页面不存在</h1><p>链接可能已经失效。</p></div></div>
-      <div style="display:flex;gap:10px;flex-wrap:wrap">
-        ${canGoBack() ? backLink("#/", "返回上一页", { className: "btn" }) : ""}
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+        ${canGoBack() ? backLink({ href: "#/", label: "上一页", anyPrevious: true }) : ""}
         <a class="btn" href="#/">回到首页</a>
       </div>`;
     paintNav("");
