@@ -6,7 +6,7 @@
  */
 
 import { api, ApiError, can, emitAppEvent, subscribeEvents } from "./api.js";
-import { avatar, closeModal, esc, openModal, toast } from "./ui.js";
+import { avatar, backLink, canGoBack, closeModal, esc, openModal, toast } from "./ui.js";
 import { c, hrefAttrs, imageUrl, list, loadContent, text } from "./content.js";
 import * as views from "./views.js";
 import { renderAdmin } from "./admin.js";
@@ -385,6 +385,8 @@ const ROUTES = [
   { re: /^\/forum\/t\/(\d+)$/, view: views.renderThread, nav: "forum", keys: ["id"] },
   { re: /^\/chat$/, view: views.renderChat, nav: "chat" },
   { re: /^\/games$/, view: views.renderGames, nav: "games" },
+  // 正在玩的游戏有自己的地址：浏览器 / 手势「返回」回到大厅，而不是直接离开娱乐页
+  { re: /^\/games\/([^/]+)$/, view: views.renderGames, nav: "games", keys: ["id"] },
   { re: /^\/broadcast$/, view: views.renderBroadcast, nav: "broadcast" },
   { re: /^\/about$/, view: views.renderAbout, nav: "about" },
   { re: /^\/admin$/, view: renderAdmin, nav: "admin" },
@@ -403,8 +405,34 @@ function paintNav(name) {
   });
 }
 
+/** 给当前历史记录盖上站内序号（mgIdx），供「← 返回」判断上一页是否还在本站 */
+let lastIdx = -1;
+function stampHistory() {
+  const current = history.state;
+  if (current && Number.isInteger(current.mgIdx)) {
+    lastIdx = current.mgIdx; // 前进 / 后退 / 刷新回到已有记录
+    return;
+  }
+  lastIdx += 1;
+  try {
+    history.replaceState({ ...(current || {}), mgIdx: lastIdx }, "", location.href);
+  } catch { /* 极少数环境禁用 history API：退化为始终走 fallback */ }
+}
+
+/** 「← 返回」：有站内上一页就 history.back()，否则按链接本身的 href 去逻辑上一级 */
+function onBackClick(evt) {
+  const link = evt.target.closest?.("a[data-back]");
+  if (!link || evt.defaultPrevented || evt.button !== 0) return;
+  if (evt.metaKey || evt.ctrlKey || evt.shiftKey || evt.altKey) return; // 新标签页打开等，交给浏览器
+  if (canGoBack()) {
+    evt.preventDefault();
+    history.back();
+  }
+}
+
 async function route() {
   const path = currentPath();
+  stampHistory();
 
   // 离开上一个视图：清理定时器/连接
   if (typeof state.onLeave === "function") {
@@ -417,7 +445,10 @@ async function route() {
   if (!matched) {
     viewRoot.innerHTML = `
       <div class="page-head"><div><h1>页面不存在</h1><p>链接可能已经失效。</p></div></div>
-      <div><a class="btn" href="#/">回到首页</a></div>`;
+      <div style="display:flex;gap:10px;flex-wrap:wrap">
+        ${canGoBack() ? backLink("#/", "返回上一页", { className: "btn" }) : ""}
+        <a class="btn" href="#/">回到首页</a>
+      </div>`;
     paintNav("");
     return;
   }
@@ -528,6 +559,7 @@ async function boot() {
   } catch { /* 概况失败不阻塞 */ }
 
   window.addEventListener("hashchange", route);
+  document.addEventListener("click", onBackClick);
   await route();
   startEvents();
 

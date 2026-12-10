@@ -13,7 +13,8 @@ import { createSky } from "./sky.js";
 import { renderStory } from "./story.js";
 import { c, hrefAttrs, html, imageUrl, list, rich, text } from "./content.js";
 import {
-  avatar, clock, closeModal, empty, esc, fromNow, mdLite, openImageLightbox, openModal, skeleton, toast, val,
+  avatar, backLink, clock, closeModal, crumbs, empty, esc, fromNow, mdLite, openImageLightbox, openModal,
+  replaceRoute, skeleton, toast, val,
 } from "./ui.js";
 import {
   attachEditableMentionPicker,
@@ -267,10 +268,11 @@ export async function renderHome(root, _params, ctx) {
 // ── 动态详情 ────────────────────────────────────────────────────────────
 export async function renderUpdate(root, params) {
   root.innerHTML = `
-    <div class="crumbs"><a href="#/">首页</a> <span>/</span> <span>动态</span></div>
+    ${crumbs("#/", [{ label: "首页", href: "#/" }, { label: "动态", id: "update-crumb" }])}
     <article class="post-detail" id="update-body">${skeleton(3)}</article>`;
   try {
     const u = await api.update(params.slug);
+    $("#update-crumb", root).textContent = u.title;
     $("#update-body", root).innerHTML = `
       <div class="row__meta">
         ${u.version ? `<span class="tag tag--bamboo">${esc(u.version)}</span>` : ""}
@@ -1068,7 +1070,7 @@ async function loadThreads(target, params) {
 
 export async function renderCategory(root, params, ctx) {
   root.innerHTML = `
-    <div class="crumbs"><a href="#/forum">论坛</a> <span>/</span> <span id="cat-name">分类</span></div>
+    ${crumbs("#/forum", [{ label: "论坛", href: "#/forum" }, { label: "分类", id: "cat-name" }])}
     <div class="page-head">
       <div><div class="eyebrow">Category</div><h1 id="cat-title">加载中…</h1><p id="cat-desc"></p></div>
       <button class="btn btn--primary" id="new-thread">${text("forum.new")}</button>
@@ -1091,13 +1093,20 @@ export async function renderCategory(root, params, ctx) {
 }
 
 export async function renderThread(root, params, ctx) {
-  root.innerHTML = `<div class="crumbs"><a href="#/forum">论坛</a> <span>/</span> <span>主题</span></div>
+  root.innerHTML = `${crumbs("#/forum", [{ label: "论坛", href: "#/forum" }, { label: "主题" }])}
     <div id="thread-body">${skeleton(3)}</div>`;
 
   const moderator = can(ctx.user, "content.moderate");
   try {
     const { thread, replies } = await api.thread(params.id);
     document.title = `${thread.title} · 论坛`;
+    // 拿到主题后补全路径；没有站内上一页时，「← 返回」退回它所在的分类
+    const catHref = thread.category_slug ? `#/forum/c/${encodeURIComponent(thread.category_slug)}` : "#/forum";
+    $(".crumbs", root).outerHTML = crumbs(catHref, [
+      { label: "论坛", href: "#/forum" },
+      ...(thread.category_slug ? [{ label: thread.category_name || "分类", href: catHref }] : []),
+      { label: thread.title },
+    ]);
     $("#thread-body", root).innerHTML = `
       <article class="post-detail">
         <div class="row__meta">
@@ -1211,7 +1220,8 @@ export async function renderThread(root, params, ctx) {
             if (!confirm("删除主题会连同全部回复一起删除，确定？")) return;
             await api.deleteThread(thread.id);
             toast("主题已删除");
-            location.hash = "#/forum";
+            // 替换而不是新增历史：否则「返回」会回到这个已删除的主题
+            replaceRoute("#/forum");
             return;
           }
           await (action === "pin" ? api.pinThread(thread.id) : api.lockThread(thread.id));
@@ -1831,7 +1841,7 @@ export async function renderAbout(root, _params, ctx) {
 }
 
 // ── 娱乐中心（已挂载开源网页游戏与联机大厅） ────────────────────────────
-export async function renderGames(root, _params, ctx) {
+export async function renderGames(root, params, ctx) {
   if (!ctx.user) {
     root.innerHTML = `
       <div class="page-head">
@@ -1869,13 +1879,6 @@ export async function renderGames(root, _params, ctx) {
   const listBox = $("#games-list", root);
   const filterBox = $("#games-filter", root);
 
-  const closeStage = () => {
-    stageBox.hidden = true;
-    stageBox.innerHTML = "";
-    listBox.hidden = false;
-    filterBox.hidden = false;
-  };
-
   const openStage = (game) => {
     listBox.hidden = true;
     filterBox.hidden = true;
@@ -1883,7 +1886,7 @@ export async function renderGames(root, _params, ctx) {
     stageBox.innerHTML = `
       <div class="game-stage">
         <div class="game-stage__bar">
-          <button type="button" class="btn btn--sm" id="game-back">← 返回大厅</button>
+          ${backLink("#/games", "返回大厅", { className: "btn btn--sm" })}
           <div class="game-stage__title">
             <strong>${esc(game.title)}</strong>
             <span class="small muted">${esc(game.subtitle)}</span>
@@ -1898,7 +1901,6 @@ export async function renderGames(root, _params, ctx) {
                 allow="fullscreen; pointer-lock; autoplay; gamepad; clipboard-read; clipboard-write"
                 allowfullscreen></iframe>
       </div>`;
-    $("#game-back", stageBox).onclick = closeStage;
     $("#game-fs", stageBox).onclick = () => {
       const frame = $("#game-iframe", stageBox);
       if (frame?.requestFullscreen) frame.requestFullscreen().catch(() => {});
@@ -1961,8 +1963,8 @@ export async function renderGames(root, _params, ctx) {
 
     listBox.querySelectorAll("[data-play]").forEach((btn) => {
       btn.onclick = () => {
-        const game = allItems.find((x) => x.id === btn.dataset.play);
-        if (game) openStage(game);
+        // 进入游戏走路由（#/games/<id>）：浏览器「返回」回到大厅，而不是离开娱乐页
+        location.hash = `#/games/${encodeURIComponent(btn.dataset.play)}`;
       };
     });
     listBox.querySelectorAll("[data-setup]").forEach((btn) => {
@@ -1992,6 +1994,19 @@ export async function renderGames(root, _params, ctx) {
     }
     allItems = res.items || [];
     paintList();
+    if (params.id) {
+      const game = allItems.find((x) => x.id === params.id);
+      if (game && game.status === "online" && game.embeddable) {
+        openStage(game);
+        document.title = `${game.title} · 娱乐中心`;
+      } else {
+        // 游戏不存在 / 未上线 / 不能内嵌：回到大厅，且不留下一条无效的历史记录
+        if (game && game.status !== "online") openSetupModal(game);
+        else if (game) toast("这个游戏需要在新窗口打开，请点卡片上的 ↗");
+        else toast("没有找到这个游戏", "error");
+        replaceRoute("#/games");
+      }
+    }
   } catch (err) {
     fail(listBox, err);
   }

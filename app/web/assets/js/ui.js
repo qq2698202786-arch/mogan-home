@@ -306,3 +306,46 @@ export const empty = (text) => `<div class="empty">${esc(text)}</div>`;
 
 /** 骨架屏 */
 export const skeleton = (rows = 3) => Array.from({ length: rows }, () => '<div class="skeleton"></div>').join("");
+
+// ── 返回 ────────────────────────────────────────────────────────────────
+//
+// 路由在每条历史记录上盖一个递增的 mgIdx（见 app.js stampHistory）。
+// mgIdx > 0 说明上一条记录也是本站页面，此时「← 返回」用 history.back()，
+// 回到用户真正来的地方（分类、管理台、@提及……）；否则（外链、新标签页直达）
+// 退回逻辑上一级 fallback。点击统一由 app.js 委托处理，视图不必各自绑定。
+
+/** 上一条历史记录是否仍在本站内 */
+export function canGoBack() {
+  try {
+    return Number(history.state?.mgIdx) > 0;
+  } catch {
+    return false;
+  }
+}
+
+/** 「← 返回」按钮。fallback 是没有站内上一页时要去的地址 */
+export function backLink(fallback, label = "返回", { className = "back-link" } = {}) {
+  return `<a class="${esc(className)}" href="${esc(fallback)}" data-back><span aria-hidden="true">←</span> ${esc(label)}</a>`;
+}
+
+/**
+ * 面包屑：「← 返回」按钮 + 层级路径。
+ * trail 每项 { label, href?, id? }：有 href 的是链接，最后一项通常是当前页。
+ */
+export function crumbs(fallback, trail = []) {
+  const items = trail
+    .map((item) => {
+      const id = item.id ? ` id="${esc(item.id)}"` : "";
+      return item.href
+        ? `<a href="${esc(item.href)}"${id}>${esc(item.label)}</a>`
+        : `<span class="crumbs__here"${id}>${esc(item.label)}</span>`;
+    })
+    .join('<span class="crumbs__sep" aria-hidden="true">/</span>');
+  return `<nav class="crumbs" aria-label="页面位置">${backLink(fallback)}<span class="crumbs__trail">${items}</span></nav>`;
+}
+
+/** 替换当前历史记录并重新路由（删除后跳走时用：不留下一条会 404 的「上一页」） */
+export function replaceRoute(hash) {
+  history.replaceState(history.state, "", hash);
+  window.dispatchEvent(new HashChangeEvent("hashchange"));
+}
