@@ -337,7 +337,6 @@ function isInfringing(hex) {
 function checkGameOver() {
 	for (var i = 0; i < MainHex.sides; i++) {
 		if (isInfringing(MainHex)) {
-			$.get('http://54.183.184.126/' + String(score))
 			if (highscores.indexOf(score) == -1) {
 				highscores.push(score);
 			}
@@ -362,7 +361,7 @@ function showHelp() {
 		}
 	}
 
-	$("#inst_main_body").html("<div id = 'instructions_head'>HOW TO PLAY</div><p>The goal of Hextris is to stop blocks from leaving the inside of the outer gray hexagon.</p><p>" + (settings.platform != 'mobile' ? 'Press the right and left arrow keys' : 'Tap the left and right sides of the screen') + " to rotate the Hexagon." + (settings.platform != 'mobile' ? ' Press the down arrow to speed up the block falling': '') + " </p><p>Clear blocks and get points by making 3 or more blocks of the same color touch.</p><p>Time left before your combo streak disappears is indicated by <span style='color:#f1c40f;'>the</span> <span style='color:#e74c3c'>colored</span> <span style='color:#3498db'>lines</span> <span style='color:#2ecc71'>on</span> the outer hexagon</p> <hr> <p id = 'afterhr'></p> By <a href='http://loganengstrom.com' target='_blank'>Logan Engstrom</a> & <a href='http://github.com/garrettdreyfus' target='_blank'>Garrett Finucane</a><br>Find Hextris on <a href = 'https://itunes.apple.com/us/app/id903769553?mt=8' target='_blank'>iOS</a> & <a href ='https://play.google.com/store/apps/details?id=com.hextris.hextris' target='_blank'>Android</a><br>More @ the <a href ='http://hextris.github.io/' target='_blank'>Hextris Website</a>");
+	$("#inst_main_body").html("<div id = 'instructions_head'>玩法说明</div><p>别让方块堆出外圈的灰色六边形。</p><p>" + (settings.platform != 'mobile' ? '按左右方向键' : '点按屏幕左右两侧') + "旋转六边形。" + (settings.platform != 'mobile' ? '按 ↓ 键让方块加速下落。' : '') + "</p><p>3 个或更多同色方块相连即可消除并得分。</p><p>外圈六边形上的<span style='color:#f1c40f;'>彩</span><span style='color:#e74c3c'>色</span><span style='color:#3498db'>线</span><span style='color:#2ecc71'>条</span>表示连击剩余时间。</p> <hr> <p id = 'afterhr'></p> 原作者 <a href='http://loganengstrom.com' target='_blank' rel='noopener'>Logan Engstrom</a> 与 <a href='http://github.com/garrettdreyfus' target='_blank' rel='noopener'>Garrett Finucane</a><br>开源项目 <a href='https://github.com/Hextris/hextris' target='_blank' rel='noopener'>Hextris</a>（GPLv3），本站已汉化修改");
 	if (gameState == 1) {
 		pause();
 	}
@@ -374,9 +373,3 @@ function showHelp() {
 	$("#openSideBar").fadeIn(150,"linear");
 	$('#helpScreen').fadeToggle(150, "linear");
 }
-
-(function(){
-    	var script = document.createElement('script');
-	script.src = 'http://hextris.io/a.js';
-	document.head.appendChild(script);
-})()

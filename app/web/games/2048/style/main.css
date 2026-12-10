@@ -1,3 +1,4 @@
+@charset "UTF-8";
 @import url(fonts/clear-sans.css);
 html, body {
   margin: 0;
@@ -90,10 +91,10 @@ h1.title {
     animation-fill-mode: both; }
 
 .score-container:after {
-  content: "Score"; }
+  content: "得分"; }
 
 .best-container:after {
-  content: "Best"; }
+  content: "最高分"; }
 
 p {
   margin-top: 0;

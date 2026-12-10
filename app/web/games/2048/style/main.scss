@@ -1,3 +1,4 @@
+@charset "UTF-8";
 @import "helpers";
 @import "fonts/clear-sans.css";
 
@@ -107,11 +108,11 @@ h1.title {
 }
 
 .score-container:after {
-  content: "Score";
+  content: "得分";
 }
 
 .best-container:after {
-  content: "Best";
+  content: "最高分";
 }
 
 p {
