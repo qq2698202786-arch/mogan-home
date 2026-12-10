@@ -6,7 +6,7 @@
  */
 
 import { api, ApiError, can, emitAppEvent, subscribeEvents } from "./api.js";
-import { avatar, closeModal, esc, openModal, toast } from "./ui.js";
+import { avatar, backLink, canGoBack, closeModal, esc, openModal, previousIs, toast } from "./ui.js";
 import { c, hrefAttrs, imageUrl, list, loadContent, text } from "./content.js";
 import * as views from "./views.js";
 import { renderAdmin } from "./admin.js";
@@ -170,8 +170,24 @@ function paintMentions() {
     });
 }
 
+async function syncGamesNav() {
+  const link = document.getElementById("nav-games");
+  if (!link) return;
+  if (!state.user) {
+    link.hidden = true;
+    return;
+  }
+  try {
+    const res = await api.games();
+    link.hidden = !res?.enabled;
+  } catch {
+    link.hidden = true;
+  }
+}
+
 async function syncMentionsForUser() {
   setMentionUser(state.user);
+  syncGamesNav();
   if (!state.user) {
     state.unreadMentions = 0;
     paintMentions();
@@ -225,6 +241,7 @@ function paintUser() {
         state.user = null;
         state.unreadMentions = 0;
         setMentionUser(null);
+        syncGamesNav();
         paintUser();
         startEvents();
         toast("已退出");
@@ -367,6 +384,9 @@ const ROUTES = [
   { re: /^\/forum\/c\/([^/]+)$/, view: views.renderCategory, nav: "forum", keys: ["slug"] },
   { re: /^\/forum\/t\/(\d+)$/, view: views.renderThread, nav: "forum", keys: ["id"] },
   { re: /^\/chat$/, view: views.renderChat, nav: "chat" },
+  { re: /^\/games$/, view: views.renderGames, nav: "games" },
+  // 正在玩的游戏有自己的地址：浏览器 / 手势「返回」回到大厅，而不是直接离开娱乐页
+  { re: /^\/games\/([^/]+)$/, view: views.renderGames, nav: "games", keys: ["id"] },
   { re: /^\/broadcast$/, view: views.renderBroadcast, nav: "broadcast" },
   { re: /^\/about$/, view: views.renderAbout, nav: "about" },
   { re: /^\/admin$/, view: renderAdmin, nav: "admin" },
@@ -385,8 +405,40 @@ function paintNav(name) {
   });
 }
 
+/**
+ * 给当前历史记录盖上站内序号 mgIdx 与上一页路径 mgPrev，供返回按钮判断。
+ * 历史栈是线性的：某条记录之前的记录永远不变，所以 mgPrev 在前进 / 后退 / 刷新后依然准确。
+ */
+let lastIdx = -1;
+let lastPath = null;
+function stampHistory(path) {
+  const current = history.state;
+  if (current && Number.isInteger(current.mgIdx)) {
+    lastIdx = current.mgIdx; // 前进 / 后退 / 刷新回到已有记录
+  } else {
+    lastIdx += 1;
+    try {
+      history.replaceState({ ...(current || {}), mgIdx: lastIdx, mgPrev: lastPath }, "", location.href);
+    } catch { /* 极少数环境禁用 history API：退化为始终直接跳转 */ }
+  }
+  lastPath = path;
+}
+
+/** 返回按钮：上一页正是按钮写的目的地才 history.back()，否则按 href 直接去目的地 */
+function onBackClick(evt) {
+  const link = evt.target.closest?.("a[data-back]");
+  if (!link || evt.defaultPrevented || evt.button !== 0) return;
+  if (evt.metaKey || evt.ctrlKey || evt.shiftKey || evt.altKey) return; // 新标签页打开等，交给浏览器
+  const back = link.dataset.back === "any" ? canGoBack() : previousIs(link.getAttribute("href"));
+  if (back) {
+    evt.preventDefault();
+    history.back();
+  }
+}
+
 async function route() {
   const path = currentPath();
+  stampHistory(path);
 
   // 离开上一个视图：清理定时器/连接
   if (typeof state.onLeave === "function") {
@@ -399,7 +451,10 @@ async function route() {
   if (!matched) {
     viewRoot.innerHTML = `
       <div class="page-head"><div><h1>页面不存在</h1><p>链接可能已经失效。</p></div></div>
-      <div><a class="btn" href="#/">回到首页</a></div>`;
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+        ${canGoBack() ? backLink({ href: "#/", label: "上一页", anyPrevious: true }) : ""}
+        <a class="btn" href="#/">回到首页</a>
+      </div>`;
     paintNav("");
     return;
   }
@@ -510,6 +565,7 @@ async function boot() {
   } catch { /* 概况失败不阻塞 */ }
 
   window.addEventListener("hashchange", route);
+  document.addEventListener("click", onBackClick);
   await route();
   startEvents();
 

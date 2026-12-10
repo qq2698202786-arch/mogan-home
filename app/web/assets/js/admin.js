@@ -98,7 +98,8 @@ export async function renderAdmin(root, _params, ctx) {
   const goto = (key) => {
     const query = key === requested && initialQuery ? initialQuery : `tab=${key}`;
     initialQuery = "";
-    history.replaceState(null, "", `#/admin?${query}`);
+    // 保留 history.state：里面有路由盖的站内序号（「← 返回」靠它判断）
+    history.replaceState(history.state, "", `#/admin?${query}`);
     root.querySelectorAll("[data-tab]").forEach((b) =>
       b.setAttribute("aria-current", String(b.dataset.tab === key)),
     );
@@ -1262,7 +1263,7 @@ const PANELS = {
       if (btn.dataset.page) {
         if (btn.dataset.page === current) return;
         if (dirtyKeys().length && !window.confirm("当前页面有未保存的修改，确定离开？")) return;
-        history.replaceState(null, "", `#/admin?tab=content&page=${btn.dataset.page}`);
+        history.replaceState(history.state, "", `#/admin?tab=content&page=${btn.dataset.page}`);
         load(btn.dataset.page);
       } else if (btn.dataset.reset) {
         const f = fields.find((x) => x.key === btn.dataset.reset);

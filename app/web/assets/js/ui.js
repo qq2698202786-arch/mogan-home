@@ -306,3 +306,63 @@ export const empty = (text) => `<div class="empty">${esc(text)}</div>`;
 
 /** 骨架屏 */
 export const skeleton = (rows = 3) => Array.from({ length: rows }, () => '<div class="skeleton"></div>').join("");
+
+// ── 返回 ────────────────────────────────────────────────────────────────
+//
+// 对齐莫干地球设计规范的返回按钮（参照 :9001 案例页 .sx-back）：
+//   · 图标用 24 网格 1.75 线宽的 arrowL SVG，不用 "←" 字符；
+//   · 文字写**目的地名称**（如「论坛」），title 写完整动作（「返回论坛」）。
+//
+// 行为：路由在每条历史记录上盖站内序号 mgIdx 与上一页路径 mgPrev（见 app.js
+// stampHistory）。上一页正好就是按钮写的目的地时用 history.back()（保留滚动位置）；
+// 否则直接跳到目的地——按钮写着哪里就去哪里。点击统一由 app.js 委托处理。
+
+const hashPath = (hash) => String(hash || "").replace(/^#/, "").split("?")[0] || "/";
+
+/** 上一条历史记录是否仍在本站内 */
+export function canGoBack() {
+  try {
+    return Number(history.state?.mgIdx) > 0;
+  } catch {
+    return false;
+  }
+}
+
+/** 上一条历史记录是否正是 href 指向的页面 */
+export function previousIs(href) {
+  try {
+    return canGoBack() && history.state?.mgPrev === hashPath(href);
+  } catch {
+    return false;
+  }
+}
+
+/** 规范图标 arrowL：24×24 网格、1.75 线宽、圆头圆角、跟随文字色 */
+export const icoArrowL = (size = 14) =>
+  `<svg class="ico" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>`;
+
+/**
+ * 返回按钮。label 是目的地名称；anyPrevious=true 时（如 404 页）不论上一页是哪里都后退。
+ */
+export function backLink({ href, label, title, anyPrevious = false }) {
+  const mode = anyPrevious ? "any" : "parent";
+  return `<a class="back-link" href="${esc(href)}" data-back="${mode}" title="${esc(title || `返回${label}`)}">${icoArrowL()}<span>${esc(label)}</span></a>`;
+}
+
+/**
+ * 面包屑：上一级做成返回按钮，后面跟当前页（可截断的长标题）。
+ * back = { href, label, id? }；here = 当前页文字，hereId 便于加载后回填。
+ */
+export function crumbs(back, here = "", hereId = "") {
+  const id = hereId ? ` id="${esc(hereId)}"` : "";
+  const tail = here
+    ? `<span class="crumbs__sep" aria-hidden="true">/</span><span class="crumbs__here"${id}>${esc(here)}</span>`
+    : "";
+  return `<nav class="crumbs" aria-label="页面位置">${backLink(back)}${tail}</nav>`;
+}
+
+/** 替换当前历史记录并重新路由（删除后跳走时用：不留下一条会 404 的「上一页」） */
+export function replaceRoute(hash) {
+  history.replaceState(history.state, "", hash);
+  window.dispatchEvent(new HashChangeEvent("hashchange"));
+}

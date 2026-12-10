@@ -13,7 +13,8 @@ import { createSky } from "./sky.js";
 import { renderStory } from "./story.js";
 import { c, hrefAttrs, html, imageUrl, list, rich, text } from "./content.js";
 import {
-  avatar, clock, closeModal, empty, esc, fromNow, mdLite, openImageLightbox, openModal, skeleton, toast, val,
+  avatar, backLink, clock, closeModal, crumbs, empty, esc, fromNow, mdLite, openImageLightbox, openModal,
+  replaceRoute, skeleton, toast, val,
 } from "./ui.js";
 import {
   attachEditableMentionPicker,
@@ -267,10 +268,11 @@ export async function renderHome(root, _params, ctx) {
 // ── 动态详情 ────────────────────────────────────────────────────────────
 export async function renderUpdate(root, params) {
   root.innerHTML = `
-    <div class="crumbs"><a href="#/">首页</a> <span>/</span> <span>动态</span></div>
+    ${crumbs({ href: "#/", label: "首页" }, "动态", "update-crumb")}
     <article class="post-detail" id="update-body">${skeleton(3)}</article>`;
   try {
     const u = await api.update(params.slug);
+    $("#update-crumb", root).textContent = u.title;
     $("#update-body", root).innerHTML = `
       <div class="row__meta">
         ${u.version ? `<span class="tag tag--bamboo">${esc(u.version)}</span>` : ""}
@@ -1068,7 +1070,7 @@ async function loadThreads(target, params) {
 
 export async function renderCategory(root, params, ctx) {
   root.innerHTML = `
-    <div class="crumbs"><a href="#/forum">论坛</a> <span>/</span> <span id="cat-name">分类</span></div>
+    ${crumbs({ href: "#/forum", label: "论坛" }, "分类", "cat-name")}
     <div class="page-head">
       <div><div class="eyebrow">Category</div><h1 id="cat-title">加载中…</h1><p id="cat-desc"></p></div>
       <button class="btn btn--primary" id="new-thread">${text("forum.new")}</button>
@@ -1091,13 +1093,19 @@ export async function renderCategory(root, params, ctx) {
 }
 
 export async function renderThread(root, params, ctx) {
-  root.innerHTML = `<div class="crumbs"><a href="#/forum">论坛</a> <span>/</span> <span>主题</span></div>
+  root.innerHTML = `${crumbs({ href: "#/forum", label: "论坛" }, "主题")}
     <div id="thread-body">${skeleton(3)}</div>`;
 
   const moderator = can(ctx.user, "content.moderate");
   try {
     const { thread, replies } = await api.thread(params.id);
     document.title = `${thread.title} · 论坛`;
+    // 拿到主题后，返回按钮指向它所在的分类
+    const catHref = thread.category_slug ? `#/forum/c/${encodeURIComponent(thread.category_slug)}` : "#/forum";
+    $(".crumbs", root).outerHTML = crumbs(
+      { href: catHref, label: thread.category_slug ? thread.category_name || "分类" : "论坛" },
+      thread.title,
+    );
     $("#thread-body", root).innerHTML = `
       <article class="post-detail">
         <div class="row__meta">
@@ -1211,7 +1219,8 @@ export async function renderThread(root, params, ctx) {
             if (!confirm("删除主题会连同全部回复一起删除，确定？")) return;
             await api.deleteThread(thread.id);
             toast("主题已删除");
-            location.hash = "#/forum";
+            // 替换而不是新增历史：否则「返回」会回到这个已删除的主题
+            replaceRoute("#/forum");
             return;
           }
           await (action === "pin" ? api.pinThread(thread.id) : api.lockThread(thread.id));
@@ -1827,5 +1836,177 @@ export async function renderAbout(root, _params, ctx) {
       : empty("暂无成员");
   } catch (err) {
     fail($("#members", root), err);
+  }
+}
+
+// ── 娱乐中心（已挂载开源网页游戏与联机大厅） ────────────────────────────
+export async function renderGames(root, params, ctx) {
+  if (!ctx.user) {
+    root.innerHTML = `
+      <div class="page-head">
+        <div>
+          <h1>娱乐中心</h1>
+          <p>团队联机对战与开源休闲街机，仅向已登录成员开放。</p>
+        </div>
+      </div>
+      <div class="empty">
+        <p style="margin-bottom:14px">登录后即可进入娱乐中心与大家联机。</p>
+        <button class="btn btn--primary" id="games-login">登录</button>
+      </div>`;
+    $("#games-login", root).onclick = () => ctx.openAuth();
+    return;
+  }
+
+  root.innerHTML = `
+    <div class="page-head">
+      <div>
+        <h1>娱乐中心</h1>
+        <p>直接挂载成熟开源网页游戏：多人局域网联机（麻将 / 斗地主 / 你画我猜 / 像素枪战 / CS 1.6）与零后端经典街机。</p>
+      </div>
+      <div class="segmented" id="games-filter" role="group" aria-label="游戏分类">
+        <button type="button" data-cat="all" aria-pressed="true">全部</button>
+        <button type="button" data-cat="multiplayer" aria-pressed="false">多人联机</button>
+        <button type="button" data-cat="solo" aria-pressed="false">单人休闲</button>
+      </div>
+    </div>
+    <div id="games-stage" hidden></div>
+    <div id="games-list" class="games-grid">${skeleton(3)}</div>`;
+
+  let allItems = [];
+  let activeCat = "all";
+  const stageBox = $("#games-stage", root);
+  const listBox = $("#games-list", root);
+  const filterBox = $("#games-filter", root);
+
+  const openStage = (game) => {
+    listBox.hidden = true;
+    filterBox.hidden = true;
+    stageBox.hidden = false;
+    stageBox.innerHTML = `
+      <div class="game-stage">
+        <div class="game-stage__bar">
+          ${backLink({ href: "#/games", label: "娱乐中心" })}
+          <div class="game-stage__title">
+            <strong>${esc(game.title)}</strong>
+            <span class="small muted">${esc(game.subtitle)}</span>
+          </div>
+          <div class="game-stage__actions">
+            <button type="button" class="btn btn--sm" id="game-fs">全屏</button>
+            <a class="btn btn--sm btn--primary" href="${esc(game.url)}" target="_blank" rel="noopener">新窗口打开 ↗</a>
+          </div>
+        </div>
+        <iframe class="game-stage__frame" id="game-iframe" src="${esc(game.url)}"
+                title="${esc(game.title)}"
+                allow="fullscreen; pointer-lock; autoplay; gamepad; clipboard-read; clipboard-write"
+                allowfullscreen></iframe>
+      </div>`;
+    $("#game-fs", stageBox).onclick = () => {
+      const frame = $("#game-iframe", stageBox);
+      if (frame?.requestFullscreen) frame.requestFullscreen().catch(() => {});
+    };
+  };
+
+  const openSetupModal = (game) => {
+    openModal(
+      `<h2>${esc(game.title)}</h2>
+       <p class="modal__sub">${esc(game.subtitle)}</p>
+       <p style="font-size:14px;line-height:1.7;color:var(--ink-2)">${esc(game.setup_hint || "服务尚未启动。")}</p>
+       ${game.id === "cs16" ? `<div class="code-panel" style="margin-top:14px">
+         <div class="small muted" style="margin-bottom:6px">宿主机接线目录与启动命令</div>
+         <code class="mono">cd /home/mgearth/mogan-games/cs16-web &amp;&amp; ./start.sh</code>
+       </div>` : ""}
+       <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:18px">
+         ${game.id === "cs16" ? `<a class="btn btn--sm" href="${esc(game.url)}" target="_blank" rel="noopener">尝试直接访问 :27016 ↗</a>` : ""}
+         <button type="button" class="btn btn--sm btn--primary" data-close>知道了</button>
+       </div>`,
+      {
+        onMount(view) {
+          view.querySelector("[data-close]").onclick = () => closeModal();
+        },
+      },
+    );
+  };
+
+  const paintList = () => {
+    const shown = activeCat === "all" ? allItems : allItems.filter((g) => g.category === activeCat);
+    if (!shown.length) {
+      listBox.innerHTML = empty("该分类下暂无可用游戏");
+      return;
+    }
+    listBox.innerHTML = shown
+      .map((g) => {
+        const isOnline = g.status === "online";
+        const statusCls = isOnline ? "game-status--ok" : "game-status--warn";
+        const primaryAction = !isOnline
+          ? `<button type="button" class="btn btn--sm" data-setup="${esc(g.id)}">查看接入说明</button>`
+          : g.embeddable
+            ? `<button type="button" class="btn btn--sm btn--primary" data-play="${esc(g.id)}">开始游戏</button>
+               <a class="btn btn--sm" href="${esc(g.url)}" target="_blank" rel="noopener" title="新窗口打开">↗</a>`
+            : `<a class="btn btn--sm btn--primary" href="${esc(g.url)}" target="_blank" rel="noopener">新窗口开黑 ↗</a>`;
+        return `
+          <article class="card game-card">
+            <div class="game-card__head">
+              <span class="tag">${esc(g.mode_label)}</span>
+              <span class="game-status ${statusCls}">${esc(g.status_label)}</span>
+            </div>
+            <h3 class="game-card__title">${esc(g.title)}</h3>
+            <div class="game-card__sub">${esc(g.subtitle)}</div>
+            <p class="game-card__desc">${esc(g.description)}</p>
+            <div class="game-card__foot">
+              <span class="game-card__src mono">${esc(g.upstream)}</span>
+              <div class="game-card__btns">${primaryAction}</div>
+            </div>
+          </article>`;
+      })
+      .join("");
+
+    listBox.querySelectorAll("[data-play]").forEach((btn) => {
+      btn.onclick = () => {
+        // 进入游戏走路由（#/games/<id>）：浏览器「返回」回到大厅，而不是离开娱乐页
+        location.hash = `#/games/${encodeURIComponent(btn.dataset.play)}`;
+      };
+    });
+    listBox.querySelectorAll("[data-setup]").forEach((btn) => {
+      btn.onclick = () => {
+        const game = allItems.find((x) => x.id === btn.dataset.setup);
+        if (game) openSetupModal(game);
+      };
+    });
+  };
+
+  filterBox.addEventListener("click", (evt) => {
+    const btn = evt.target.closest("[data-cat]");
+    if (!btn) return;
+    activeCat = btn.dataset.cat;
+    filterBox.querySelectorAll("[data-cat]").forEach((b) => {
+      b.setAttribute("aria-pressed", String(b.dataset.cat === activeCat));
+    });
+    paintList();
+  });
+
+  try {
+    const res = await api.games();
+    if (!res.enabled) {
+      filterBox.hidden = true;
+      listBox.innerHTML = empty("管理员已在「站点设置」中关闭娱乐中心");
+      return;
+    }
+    allItems = res.items || [];
+    paintList();
+    if (params.id) {
+      const game = allItems.find((x) => x.id === params.id);
+      if (game && game.status === "online" && game.embeddable) {
+        openStage(game);
+        document.title = `${game.title} · 娱乐中心`;
+      } else {
+        // 游戏不存在 / 未上线 / 不能内嵌：回到大厅，且不留下一条无效的历史记录
+        if (game && game.status !== "online") openSetupModal(game);
+        else if (game) toast("这个游戏需要在新窗口打开，请点卡片上的 ↗");
+        else toast("没有找到这个游戏", "error");
+        replaceRoute("#/games");
+      }
+    }
+  } catch (err) {
+    fail(listBox, err);
   }
 }
