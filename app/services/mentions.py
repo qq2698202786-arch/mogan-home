@@ -235,9 +235,9 @@ def mark_read(user_id: int, mention_id: int | None = None) -> int:
     return int(row["n"]) if row else 0
 
 
-def candidates(q: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
+def candidates(q: str | None = None, limit: int = 200) -> list[dict[str, Any]]:
     """供已登录用户的 @ 选择器与芯片渲染使用。按角色与活跃度排序。"""
-    limit = max(1, min(limit, 200))
+    limit = max(1, min(limit, 500))
     needle = (q or "").strip()
     with get_db() as conn:
         if needle:

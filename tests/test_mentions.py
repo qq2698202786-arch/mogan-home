@@ -227,3 +227,21 @@ def test_ssh_render_message_highlights_self_mention():
         self_echo=True,
     )
     assert not echo.startswith("\a")
+
+
+def test_candidates_returns_all_active_members_beyond_eight(client, clean_db, make_user, as_user):
+    from app.db import get_db
+
+    for i in range(12):
+        make_user(f"member{i:02d}", display_name=f"成员{i:02d}")
+    banned_id = make_user("banned01", display_name="停用账号")
+    with get_db() as conn:
+        conn.execute("UPDATE users SET status = 'banned' WHERE id = ?", (banned_id,))
+
+    as_user("viewer")
+    res = client.get("/api/mentions/candidates")
+    assert res.status_code == 200
+    usernames = {u["username"] for u in res.json()["items"]}
+    assert len(usernames) == 13
+    assert "banned01" not in usernames
+
