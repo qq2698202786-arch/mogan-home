@@ -26,7 +26,7 @@ def list_mentions(
 @router.get("/candidates")
 def list_candidates(
     q: str | None = None,
-    limit: int = Query(100, ge=1, le=200),
+    limit: int = Query(200, ge=1, le=500),
     _user: dict = Depends(require_user),
 ) -> dict:
     """返回可 @ 的成员列表（含 username，仅限已登录成员访问，避免向匿名访客暴露登录名）。"""

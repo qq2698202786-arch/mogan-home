@@ -17,6 +17,9 @@ let candidateList = [];
 let candidateMap = new Map(); // lowercase username → candidate
 let activeUser = null;
 let loadedForUserId = null;
+let loadedAt = 0;
+let pendingLoad = null;
+const CANDIDATE_TTL_MS = 60_000;
 
 export function setMentionUser(user) {
   activeUser = user || null;
@@ -24,22 +27,39 @@ export function setMentionUser(user) {
     candidateList = [];
     candidateMap = new Map();
     loadedForUserId = null;
+    loadedAt = 0;
+    pendingLoad = null;
   }
 }
 
-export async function ensureMentionCandidates(user = activeUser) {
+export async function ensureMentionCandidates(user = activeUser, { force = false } = {}) {
   if (user !== undefined) activeUser = user || null;
   if (!activeUser) return [];
-  if (loadedForUserId === activeUser.id && candidateList.length) return candidateList;
-  try {
-    const { items } = await api.mentionCandidates();
-    candidateList = items || [];
-    candidateMap = new Map(candidateList.map((u) => [String(u.username || "").toLowerCase(), u]));
-    loadedForUserId = activeUser.id;
-  } catch {
-    /* 拉取失败不影响正常发帖/聊天 */
-  }
-  return candidateList;
+  const fresh =
+    !force &&
+    loadedForUserId === activeUser.id &&
+    candidateList.length > 0 &&
+    Date.now() - loadedAt < CANDIDATE_TTL_MS;
+  if (fresh) return candidateList;
+  if (pendingLoad) return pendingLoad;
+  const uid = activeUser.id;
+  pendingLoad = (async () => {
+    try {
+      const { items } = await api.mentionCandidates();
+      if (activeUser && activeUser.id === uid) {
+        candidateList = items || [];
+        candidateMap = new Map(candidateList.map((u) => [String(u.username || "").toLowerCase(), u]));
+        loadedForUserId = uid;
+        loadedAt = Date.now();
+      }
+    } catch {
+      /* 拉取失败不影响正常发帖/聊天 */
+    } finally {
+      pendingLoad = null;
+    }
+    return candidateList;
+  })();
+  return pendingLoad;
 }
 
 export function getMentionCandidates() {
@@ -113,6 +133,21 @@ function closeMenu() {
   activePicker = null;
 }
 
+/** 仅更新高亮项并滚动到可视区，避免重建 innerHTML 重置滚动条 */
+function syncActiveItem(menu, selectedIdx) {
+  if (!menu) return;
+  let activeBtn = null;
+  menu.querySelectorAll("[data-idx]").forEach((btn) => {
+    const isAct = Number(btn.dataset.idx) === selectedIdx;
+    btn.classList.toggle("is-active", isAct);
+    btn.setAttribute("aria-selected", String(isAct));
+    if (isAct) activeBtn = btn;
+  });
+  if (activeBtn && typeof activeBtn.scrollIntoView === "function") {
+    activeBtn.scrollIntoView({ block: "nearest" });
+  }
+}
+
 function positionMenu(el, menu) {
   const rect = el.getBoundingClientRect();
   const menuW = Math.min(280, Math.max(220, rect.width * 0.65));
@@ -167,12 +202,14 @@ export function attachMentionPicker(el) {
     menu.hidden = false;
     activePicker = el;
     positionMenu(el, menu);
+    menu.scrollTop = 0;
     menu.querySelectorAll("[data-idx]").forEach((btn) => {
       btn.addEventListener("mousedown", (evt) => {
         evt.preventDefault();
         pick(Number(btn.dataset.idx));
       });
     });
+    syncActiveItem(menu, selected);
   };
 
   const pick = (idx) => {
@@ -201,17 +238,15 @@ export function attachMentionPicker(el) {
     const query = m[1] || "";
     triggerStart = pos - query.length - 1;
     triggerEnd = pos;
-    const list = candidateList.length ? candidateList : await ensureMentionCandidates();
+    const list = await ensureMentionCandidates();
     const q = query.toLowerCase();
-    matches = list
-      .filter((u) => {
-        if (!q) return true;
-        return (
-          String(u.username || "").toLowerCase().includes(q) ||
-          String(u.display_name || "").toLowerCase().includes(q)
-        );
-      })
-      .slice(0, 8);
+    matches = list.filter((u) => {
+      if (!q) return true;
+      return (
+        String(u.username || "").toLowerCase().includes(q) ||
+        String(u.display_name || "").toLowerCase().includes(q)
+      );
+    });
     selected = 0;
     renderList();
   };
@@ -222,12 +257,12 @@ export function attachMentionPicker(el) {
       evt.preventDefault();
       evt.stopImmediatePropagation();
       selected = (selected + 1) % matches.length;
-      renderList();
+      syncActiveItem(sharedMenu, selected);
     } else if (evt.key === "ArrowUp") {
       evt.preventDefault();
       evt.stopImmediatePropagation();
       selected = (selected - 1 + matches.length) % matches.length;
-      renderList();
+      syncActiveItem(sharedMenu, selected);
     } else if (evt.key === "Enter" || evt.key === "Tab") {
       if (evt.isComposing) return;
       evt.preventDefault();
@@ -334,12 +369,14 @@ export function attachEditableMentionPicker(el) {
     menu.hidden = false;
     activePicker = el;
     positionAtRange(menu, replaceRange);
+    menu.scrollTop = 0;
     menu.querySelectorAll("[data-idx]").forEach((btn) => {
       btn.addEventListener("mousedown", (evt) => {
         evt.preventDefault();
         pick(Number(btn.dataset.idx));
       });
     });
+    syncActiveItem(menu, selected);
   };
 
   const update = async () => {
@@ -367,19 +404,24 @@ export function attachEditableMentionPicker(el) {
     rep.setEnd(node, range.startOffset);
     replaceRange = rep;
 
-    const list = candidateList.length ? candidateList : await ensureMentionCandidates();
+    const list = await ensureMentionCandidates();
     const q = query.toLowerCase();
-    matches = list
-      .filter((u) => {
-        if (!q) return true;
-        return (
-          String(u.username || "").toLowerCase().includes(q) ||
-          String(u.display_name || "").toLowerCase().includes(q)
-        );
-      })
-      .slice(0, 8);
+    matches = list.filter((u) => {
+      if (!q) return true;
+      return (
+        String(u.username || "").toLowerCase().includes(q) ||
+        String(u.display_name || "").toLowerCase().includes(q)
+      );
+    });
     selected = 0;
     renderList();
+  };
+
+  const onKeyUp = (evt) => {
+    if (evt.key === "ArrowDown" || evt.key === "ArrowUp" || evt.key === "Enter" || evt.key === "Tab" || evt.key === "Escape") {
+      return;
+    }
+    update();
   };
 
   const onKeyDown = (evt) => {
@@ -388,12 +430,12 @@ export function attachEditableMentionPicker(el) {
       evt.preventDefault();
       evt.stopImmediatePropagation();
       selected = (selected + 1) % matches.length;
-      renderList();
+      syncActiveItem(sharedMenu, selected);
     } else if (evt.key === "ArrowUp") {
       evt.preventDefault();
       evt.stopImmediatePropagation();
       selected = (selected - 1 + matches.length) % matches.length;
-      renderList();
+      syncActiveItem(sharedMenu, selected);
     } else if (evt.key === "Enter" || evt.key === "Tab") {
       if (evt.isComposing) return;
       evt.preventDefault();
@@ -411,7 +453,7 @@ export function attachEditableMentionPicker(el) {
   };
 
   el.addEventListener("input", update);
-  el.addEventListener("keyup", update);
+  el.addEventListener("keyup", onKeyUp);
   el.addEventListener("click", update);
   el.addEventListener("keydown", onKeyDown);
   el.addEventListener("blur", onBlur);
@@ -424,7 +466,7 @@ export function attachEditableMentionPicker(el) {
     },
     destroy() {
       el.removeEventListener("input", update);
-      el.removeEventListener("keyup", update);
+      el.removeEventListener("keyup", onKeyUp);
       el.removeEventListener("click", update);
       el.removeEventListener("keydown", onKeyDown);
       el.removeEventListener("blur", onBlur);
