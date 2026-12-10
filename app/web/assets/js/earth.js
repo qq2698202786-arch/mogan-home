@@ -595,7 +595,7 @@ export function createEarth(stage, options = {}) {
   const ro = new ResizeObserver(() => resize());
   ro.observe(stage);
   const mo = new MutationObserver(() => readPalette());
-  mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+  mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-skin"] });
   const ticker = setInterval(refreshBubbles, 5000);
 
   readPalette();
