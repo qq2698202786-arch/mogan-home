@@ -2,7 +2,7 @@
 
 设计原则：
   · 静态单人经典游戏直接随 /games/<slug>/ 提供，零额外后端开销；
-  · 多人联机服务（Scribble.rs / TOSIOS / Web CS 1.6）作为宿主机/同网段独立服务挂载，
+  · 多人联机服务（麻将与斗地主 / Scribble.rs / TOSIOS / Web CS 1.6）作为宿主机/同网段独立服务挂载，
     接口通过极速并发 TCP 探测返回真实在线状态，未部署或待补资源包时优雅提示；
   · 仅向已登录成员开放，且支持管理台「站点设置 → 娱乐中心」实时开关。
 """
@@ -81,14 +81,46 @@ async def list_games(request: Request, _user: dict = Depends(require_user)) -> d
         request, settings.game_scribblers_url, settings.game_scribblers_port
     )
     to_url, to_host, to_port = _resolve_service_url(request, settings.game_tosios_url, settings.game_tosios_port)
+    tt_url, tt_host, tt_port = _resolve_service_url(
+        request, settings.game_tabletop_url, settings.game_tabletop_port
+    )
 
-    cs_ok, sc_ok, to_ok = await asyncio.gather(
+    cs_ok, sc_ok, to_ok, tt_ok = await asyncio.gather(
         _tcp_alive(cs_host, cs_port),
         _tcp_alive(sc_host, sc_port),
         _tcp_alive(to_host, to_port),
+        _tcp_alive(tt_host, tt_port),
     )
 
     items = [
+        {
+            "id": "mahjong",
+            "title": "四川麻将 · 血战到底",
+            "subtitle": "换三张 · 定缺 · 刮风下雨",
+            "category": "multiplayer",
+            "mode_label": "多人棋牌 · 4 人",
+            "description": "建房后把房间号或邀请链接发给同事即可入座，空位由电脑补齐；断线自动托管，随时可以回到牌桌。",
+            "url": f"{tt_url}?game=sichuan",
+            "embeddable": True,
+            "status": "online" if tt_ok else "offline",
+            "status_label": "在线 · 实时联机" if tt_ok else "服务未启动",
+            "upstream": "solitern/DeskPark (MIT)",
+            "accent": "bamboo",
+        },
+        {
+            "id": "doudizhu",
+            "title": "斗地主",
+            "subtitle": "经典叫分 · 炸弹与春天翻倍",
+            "category": "multiplayer",
+            "mode_label": "多人棋牌 · 3 人",
+            "description": "三人联机或与电脑练习，自带记牌器；建房后把房间号或邀请链接发给同事，空位由电脑补齐。",
+            "url": f"{tt_url}?game=doudizhu",
+            "embeddable": True,
+            "status": "online" if tt_ok else "offline",
+            "status_label": "在线 · 实时联机" if tt_ok else "服务未启动",
+            "upstream": "solitern/DeskPark (MIT)",
+            "accent": "clay",
+        },
         {
             "id": "cs16",
             "title": "CS 1.6 网页联机版",

@@ -17,7 +17,7 @@ def test_games_returns_mounted_catalog_when_logged_in(client, clean_db, as_user)
     data = res.json()
     assert data["enabled"] is True
     ids = {item["id"] for item in data["items"]}
-    assert {"cs16", "scribblers", "tosios", "2048", "tetris", "hextris"} <= ids
+    assert {"mahjong", "doudizhu", "cs16", "scribblers", "tosios", "2048", "tetris", "hextris"} <= ids
 
 
 def test_games_respects_admin_site_switch(client, clean_db, as_user):
@@ -95,6 +95,7 @@ def test_proxied_game_urls_probe_local_service_ports(client, clean_db, as_user, 
         game_scribblers_url="/arcade/scribblers/",
         game_tosios_url="https://192.168.100.138:8443/",
         game_cs16_url="http://192.168.100.138:27016/",
+        game_tabletop_url="/arcade/tabletop/",
     )
     seen = _probes(monkeypatch)
     as_user("gamer4")
@@ -102,8 +103,28 @@ def test_proxied_game_urls_probe_local_service_ports(client, clean_db, as_user, 
     assert items["scribblers"]["url"] == "/arcade/scribblers/"
     assert items["tosios"]["url"] == "https://192.168.100.138:8443/"
     assert items["cs16"]["url"] == "http://192.168.100.138:27016/"
+    assert items["mahjong"]["url"] == "/arcade/tabletop/?game=sichuan"
+    assert items["doudizhu"]["url"] == "/arcade/tabletop/?game=doudizhu"
     assert all(i["status"] == "online" for i in items.values())
-    assert sorted(seen) == [("127.0.0.1", 8091), ("127.0.0.1", 8092), ("127.0.0.1", 27016)]
+    # 麻将与斗地主是同一个服务，只探测一次
+    assert sorted(seen) == [("127.0.0.1", 8091), ("127.0.0.1", 8092), ("127.0.0.1", 8093), ("127.0.0.1", 27016)]
+
+
+def test_tabletop_games_are_embeddable_multiplayer_and_offline_without_service(
+    client, clean_db, as_user, monkeypatch
+):
+    from app.routers import games as games_router
+
+    async def down(host, port, timeout=0.25):
+        return False
+
+    monkeypatch.setattr(games_router, "_tcp_alive", down)
+    as_user("gamer6")
+    items = {i["id"]: i for i in client.get("/api/games").json()["items"]}
+    for gid in ("mahjong", "doudizhu"):
+        assert items[gid]["category"] == "multiplayer"
+        assert items[gid]["embeddable"] is True
+        assert items[gid]["status"] == "offline"
 
 
 def test_probe_defaults_to_url_host_when_probe_host_unset(client, clean_db, as_user, monkeypatch):

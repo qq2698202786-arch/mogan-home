@@ -1,0 +1,34 @@
+# 麻将 / 斗地主联机服务（DeskPark 门户版）。只监听本机，由反代加登录校验后对外。
+[Unit]
+Description=Mogan Home Arcade - Tabletop (Mahjong & Dou Dizhu)
+After=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+WorkingDirectory=/opt/mogan-arcade/tabletop
+Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
+Environment=PORT=8093
+Environment=STATIC_DIR=/opt/mogan-arcade/tabletop/web
+Environment=GAMES=doudizhu,sichuan
+Environment=TRUST_PROXY=1
+Environment=MAX_CONN_PER_IP=100
+ExecStart=/usr/bin/node /opt/mogan-arcade/tabletop/server.mjs
+Restart=on-failure
+RestartSec=3
+MemoryMax=512M
+CPUQuota=100%
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

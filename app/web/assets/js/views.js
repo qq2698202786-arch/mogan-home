@@ -1861,7 +1861,7 @@ export async function renderGames(root, params, ctx) {
     <div class="page-head">
       <div>
         <h1>娱乐中心</h1>
-        <p>直接挂载成熟开源网页游戏：多人局域网联机（你画我猜 / 像素枪战 / CS 1.6）与零后端经典街机。</p>
+        <p>直接挂载成熟开源网页游戏：多人局域网联机（麻将 / 斗地主 / 你画我猜 / 像素枪战 / CS 1.6）与零后端经典街机。</p>
       </div>
       <div class="segmented" id="games-filter" role="group" aria-label="游戏分类">
         <button type="button" data-cat="all" aria-pressed="true">全部</button>
@@ -1911,12 +1911,12 @@ export async function renderGames(root, params, ctx) {
       `<h2>${esc(game.title)}</h2>
        <p class="modal__sub">${esc(game.subtitle)}</p>
        <p style="font-size:14px;line-height:1.7;color:var(--ink-2)">${esc(game.setup_hint || "服务尚未启动。")}</p>
-       <div class="code-panel" style="margin-top:14px">
+       ${game.id === "cs16" ? `<div class="code-panel" style="margin-top:14px">
          <div class="small muted" style="margin-bottom:6px">宿主机接线目录与启动命令</div>
          <code class="mono">cd /home/mgearth/mogan-games/cs16-web &amp;&amp; ./start.sh</code>
-       </div>
+       </div>` : ""}
        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:18px">
-         <a class="btn btn--sm" href="${esc(game.url)}" target="_blank" rel="noopener">尝试直接访问 :27016 ↗</a>
+         ${game.id === "cs16" ? `<a class="btn btn--sm" href="${esc(game.url)}" target="_blank" rel="noopener">尝试直接访问 :27016 ↗</a>` : ""}
          <button type="button" class="btn btn--sm btn--primary" data-close>知道了</button>
        </div>`,
       {

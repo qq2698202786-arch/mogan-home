@@ -1,0 +1,517 @@
+diff --git i/apps/server/src/aiProxy.ts w/apps/server/src/aiProxy.ts
+index 16ca275..dd713c2 100644
+--- i/apps/server/src/aiProxy.ts
++++ w/apps/server/src/aiProxy.ts
+@@ -14,7 +14,7 @@ import { clientIp } from './net';
+  * - 只转发两个固定端点：Anthropic `/v1/messages` 与 OpenAI 兼容 `/chat/completions`；
+  * - 目标必须是 https 域名（不接受 IP 字面量、localhost），解析结果不能是内网 / 回环地址；
+  * - 限制请求体大小、超时与每个 IP 的频率；不记录、不保存任何 Key。
+- * 设置环境变量 AI_PROXY=off 可关闭。
++ * 门户版默认关闭，设置环境变量 AI_PROXY=on 才开启。
+  */
+ 
+ const ROUTES = {
+@@ -31,7 +31,7 @@ const MAX_RESPONSE = 2 * 1024 * 1024;
+ const TIMEOUT_MS = 90_000;
+ const RATE_PER_MIN = 40;
+ 
+-export const aiProxyEnabled = () => process.env.AI_PROXY !== 'off';
++export const aiProxyEnabled = () => process.env.AI_PROXY === 'on';
+ export const isAiProxyPath = (url: string | undefined) => !!url && url.startsWith(PREFIX);
+ 
+ const hits = new Map<string, { start: number; n: number }>();
+diff --git i/apps/server/src/rooms.ts w/apps/server/src/rooms.ts
+index 9b1a86a..dda3897 100644
+--- i/apps/server/src/rooms.ts
++++ w/apps/server/src/rooms.ts
+@@ -79,6 +79,8 @@ function cleanName(name: unknown): string {
+ }
+ 
+ const EMOTE_SET = new Set<string>(EMOTES);
++/** 开放的玩法（逗号分隔的 id）；留空为全部 */
++const ENABLED_GAMES = new Set((process.env.GAMES ?? '').split(',').filter(Boolean));
+ const JOIN_FAIL_WINDOW_MS = 60_000;
+ const JOIN_FAIL_LIMIT = 8;
+ 
+@@ -386,7 +388,8 @@ export class Hub {
+       }
+       case 'create': {
+         const def = getGame(String(msg.gameId));
+-        if (!def) return this.error(c, '未知玩法');
++        if (!def || (ENABLED_GAMES.size && !ENABLED_GAMES.has(def.meta.id)))
++          return this.error(c, '未知玩法');
+         if (room) this.leave(c, room);
+         const seatCount = Math.max(
+           def.meta.minPlayers,
+diff --git i/apps/server/src/server.ts w/apps/server/src/server.ts
+index 8a97c16..035c775 100644
+--- i/apps/server/src/server.ts
++++ w/apps/server/src/server.ts
+@@ -40,7 +40,7 @@ function defaultStaticDir(): string {
+ }
+ 
+ /**
+- * 网页的安全响应头：只允许同源脚本；连接（AI 接口、联机服务器）不限来源。
++ * 网页的安全响应头：只允许同源脚本；连接也只允许同源（门户版不接外部接口）。
+  * 跨域隔离（COOP + COEP）让棋类导师的多线程引擎（Fairy-Stockfish）可以使用 SharedArrayBuffer；
+  * 页面的资源都来自本站，不受影响。
+  */
+@@ -59,7 +59,7 @@ const SECURITY_HEADERS: Record<string, string> = {
+     "style-src 'self' 'unsafe-inline'",
+     "img-src 'self' data: blob:",
+     "font-src 'self' data:",
+-    'connect-src * ws: wss:',
++    "connect-src 'self'",
+     "manifest-src 'self'",
+     "frame-ancestors 'self'",
+     "base-uri 'self'",
+diff --git i/apps/web/src/games/index.ts w/apps/web/src/games/index.ts
+index a85f10b..9397416 100644
+--- i/apps/web/src/games/index.ts
++++ w/apps/web/src/games/index.ts
+@@ -34,7 +34,7 @@ export interface GameUI {
+ 
+ const c = (id: number, suit: Card['suit'], rank: number): Card => ({ id, suit, rank });
+ 
+-export const GAME_UIS: GameUI[] = [
++const ALL_GAME_UIS: GameUI[] = [
+   {
+     id: 'doudizhu',
+     Board: lazy(() => import('./doudizhu/DoudizhuBoard')),
+@@ -127,6 +127,19 @@ export const GAME_UIS: GameUI[] = [
+   },
+ ];
+ 
++/** 构建时用 VITE_GAMES（逗号分隔的 id）限定开放的玩法；留空为全部 */
++const enabled = String(import.meta.env.VITE_GAMES ?? '')
++  .split(',')
++  .filter(Boolean);
++export const GAME_UIS = enabled.length
++  ? ALL_GAME_UIS.filter((g) => enabled.includes(g.id))
++  : ALL_GAME_UIS;
++
++/** 门户卡片用 ?game=<id> 打开时，大厅只展示这一种玩法 */
++const only = new URLSearchParams(location.search).get('game');
++export const singleGame = GAME_UIS.some((g) => g.id === only);
++export const LOBBY_GAMES = singleGame ? GAME_UIS.filter((g) => g.id === only) : GAME_UIS;
++
+ export function getGameUI(id: string): GameUI | undefined {
+   return GAME_UIS.find((g) => g.id === id);
+ }
+diff --git i/apps/web/src/lib/ai/settings.ts w/apps/web/src/lib/ai/settings.ts
+index f9a0986..c8a66be 100644
+--- i/apps/web/src/lib/ai/settings.ts
++++ w/apps/web/src/lib/ai/settings.ts
+@@ -41,9 +41,9 @@ export function effectiveAi(s: AiSettings = aiSettings.get()) {
+   };
+ }
+ 
+-export function aiReady(s: AiSettings = aiSettings.get()): boolean {
+-  const e = effectiveAi(s);
+-  return !!e.apiKey.trim() && !!e.model;
++/** 门户版不接外部大模型：对局数据不出内网，也不收集成员的 API Key */
++export function aiReady(): boolean {
++  return false;
+ }
+ 
+ /** 每次决策时顺便发言的概率 */
+diff --git i/apps/web/src/lib/ai/turn.ts w/apps/web/src/lib/ai/turn.ts
+index 3a2e829..6c4a546 100644
+--- i/apps/web/src/lib/ai/turn.ts
++++ w/apps/web/src/lib/ai/turn.ts
+@@ -13,6 +13,7 @@ export function characterName(avatar: string | undefined): string | undefined {
+ 
+ /** 某个座位是否可以由 AI 接管（玩法支持 + 是电脑玩家） */
+ export function aiCapable(table: Table, seat: number): boolean {
++  if (!aiReady()) return false;
+   return !!table.def.aiPrompt && !!table.seats[seat]?.isBot;
+ }
+ 
+diff --git i/apps/web/src/lib/online.ts w/apps/web/src/lib/online.ts
+index 2a924f7..33c177c 100644
+--- i/apps/web/src/lib/online.ts
++++ w/apps/web/src/lib/online.ts
+@@ -63,6 +63,8 @@ class OnlineClient {
+   private retryTimer: number | null = null;
+   private queue: ClientMessage[] = [];
+   private pingTimer: number | null = null;
++  /** 正在离开旧房间去建新房间：等到 left 之前，忽略旧房间的消息 */
++  private switching = false;
+ 
+   getState = () => this.state;
+ 
+@@ -128,6 +130,7 @@ class OnlineClient {
+       if (this.pingTimer) clearInterval(this.pingTimer);
+       this.pingTimer = null;
+       if (this.ws === ws) this.ws = null;
++      if (!this.queue.some((m) => m.t === 'leave')) this.switching = false;
+       if (this.wanted) this.scheduleReconnect();
+       else this.patch({ status: 'idle' });
+     };
+@@ -160,6 +163,17 @@ class OnlineClient {
+     }
+   }
+ 
++  /**
++   * 创建房间。服务器在重连时会先推送「你还在的旧房间」，页面会误以为那就是新房间而跳回去，
++   * 所以先明确离开，并在收到 left 之前忽略旧房间的消息。
++   */
++  createRoom(msg: Omit<Extract<ClientMessage, { t: 'create' }>, 't'>): void {
++    this.switching = true;
++    this.patch({ room: null, you: null, game: null, chat: [], log: [], error: null });
++    this.send({ t: 'leave' });
++    this.send({ t: 'create', ...msg });
++  }
++
+   /** 离开联机（回到大厅时调用） */
+   disconnect(): void {
+     this.wanted = false;
+@@ -185,6 +199,7 @@ class OnlineClient {
+   }
+ 
+   private onMessage(m: ServerMessage) {
++    if (this.switching && ['room', 'game', 'chat', 'chatHistory'].includes(m.t)) return;
+     switch (m.t) {
+       case 'welcome':
+         this.patch({ playerId: m.playerId });
+@@ -220,6 +235,7 @@ class OnlineClient {
+         this.patch({ game: m, clockOffset: m.serverTime - Date.now(), log: this.nextLog(m) });
+         break;
+       case 'left':
++        this.switching = false;
+         this.patch({ room: null, you: null, game: null, chat: [], log: [] });
+         break;
+       case 'error':
+diff --git i/apps/web/src/lib/platform.ts w/apps/web/src/lib/platform.ts
+index f28fb06..ffaa3f5 100644
+--- i/apps/web/src/lib/platform.ts
++++ w/apps/web/src/lib/platform.ts
+@@ -32,8 +32,9 @@ export const storage = {
+ export function serverUrl(): string {
+   const fromEnv = import.meta.env.VITE_SERVER_URL as string | undefined;
+   if (fromEnv) return fromEnv;
+-  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+-  return `${proto}://${location.host}/ws`;
++  const url = new URL(`${import.meta.env.BASE_URL}ws`, location.origin + location.pathname);
++  url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
++  return url.href;
+ }
+ 
+ export function vibrate(ms = 12): void {
+diff --git i/apps/web/src/lib/router.ts w/apps/web/src/lib/router.ts
+index 8c42eff..10beaef 100644
+--- i/apps/web/src/lib/router.ts
++++ w/apps/web/src/lib/router.ts
+@@ -35,7 +35,8 @@ export function useRoute(): Route {
+ 
+ export function navigate(path: string, replace = false): void {
+   const hash = path.startsWith('#') ? path : `#${path}`;
+-  if (replace) {
++  // 内嵌在门户里时不留历史记录，否则门户的「返回」会先在牌桌里后退
++  if (replace || window.parent !== window) {
+     history.replaceState(null, '', hash);
+     current = parse(hash);
+     listeners.forEach((l) => l());
+diff --git i/apps/web/src/lib/store.ts w/apps/web/src/lib/store.ts
+index c4b0ad5..3997cb9 100644
+--- i/apps/web/src/lib/store.ts
++++ w/apps/web/src/lib/store.ts
+@@ -1,5 +1,5 @@
+ import { useSyncExternalStore } from 'react';
+-import { AVATARS } from '@park/protocol';
++import { AVATARS, cleanPlayerName } from '@park/protocol';
+ import { randomToken, storage } from './platform';
+ 
+ /** 极简的可订阅存储（无需额外状态库），带本地持久化。 */
+@@ -109,6 +109,24 @@ export const profile = createStore<Profile>('park.profile', {
+ // 首次访问时把随机生成的身份写入本地
+ profile.set({});
+ 
++/** 昵称来自门户账号（已登录时）；牌桌上就是门户里的显示名 */
++export let nameFromPortal = false;
++
++/** 打开页面时取门户显示名；不在门户里或请求失败时沿用本地昵称 */
++export async function syncPortalName(): Promise<void> {
++  try {
++    const res = await fetch('/api/auth/me', { signal: AbortSignal.timeout(3000) });
++    if (!res.ok) return;
++    const me = (await res.json()) as { display_name?: unknown } | null;
++    const name = cleanPlayerName(me?.display_name);
++    if (!name) return;
++    profile.set({ name });
++    nameFromPortal = true;
++  } catch {
++    /* 沿用本地昵称 */
++  }
++}
++
+ /** 上次使用的各玩法设置 */
+ export const lastSetup = createStore<
+   Record<string, { players: number; options: Record<string, unknown> }>
+diff --git i/apps/web/src/main.tsx w/apps/web/src/main.tsx
+index 938019c..63fc20a 100644
+--- i/apps/web/src/main.tsx
++++ w/apps/web/src/main.tsx
+@@ -3,6 +3,7 @@ import { StrictMode } from 'react';
+ import { createRoot } from 'react-dom/client';
+ import { App } from './App';
+ import { loadCharacters } from './lib/characters';
++import { syncPortalName } from './lib/store';
+ import './styles/tokens.css';
+ import './styles/global.css';
+ import './components/components.css';
+@@ -11,8 +12,11 @@ import './screens/table.css';
+ 
+ void loadCharacters();
+ 
+-createRoot(document.getElementById('root')!).render(
+-  <StrictMode>
+-    <App />
+-  </StrictMode>,
++// 先拿到门户显示名再渲染：从邀请链接进来会立刻入座，名字要一开始就对
++void syncPortalName().then(() =>
++  createRoot(document.getElementById('root')!).render(
++    <StrictMode>
++      <App />
++    </StrictMode>,
++  ),
+ );
+diff --git i/apps/web/src/screens/Home.tsx w/apps/web/src/screens/Home.tsx
+index 1269b2e..63e2a02 100644
+--- i/apps/web/src/screens/Home.tsx
++++ w/apps/web/src/screens/Home.tsx
+@@ -3,14 +3,14 @@ import { getGame } from '@park/engine';
+ import { normalizeRoomCode } from '@park/protocol';
+ import { ArrowRight, Code2, Play, Settings2, Users } from 'lucide-react';
+ import type { CSSProperties } from 'react';
+-import { useState } from 'react';
++import { useEffect, useState } from 'react';
+ import { PlayingCard } from '../components/PlayingCard';
+ import { PavilionMark } from '../components/Brand';
+ import { MahjongTile } from '../components/MahjongTile';
+ import { Avatar } from '../components/Seat';
+ import { Button, IconButton } from '../components/ui';
+ import type { GameUI } from '../games';
+-import { GAME_UIS } from '../games';
++import { LOBBY_GAMES, singleGame } from '../games';
+ import { clearSavedLocal, loadSavedLocal } from '../lib/controller';
+ import { online, useOnline } from '../lib/online';
+ import { navigate } from '../lib/router';
+@@ -118,8 +118,10 @@ export function Home() {
+   const [settingsOpen, setSettingsOpen] = useState(false);
+   const [code, setCode] = useState('');
+   const [resume, setResume] = useState(
+-    () => GAME_UIS.map((g) => (loadSavedLocal(g.id) ? g.id : null)).find(Boolean) ?? null,
++    () => LOBBY_GAMES.map((g) => (loadSavedLocal(g.id) ? g.id : null)).find(Boolean) ?? null,
+   );
++  // 门户每次打开都会重新加载页面：连上服务器，才能提示「你在房间 X 中」
++  useEffect(() => online.connect(), []);
+   const resumeDef = resume ? getGame(resume) : null;
+ 
+   const join = () => {
+@@ -129,7 +131,7 @@ export function Home() {
+ 
+   const groups = CATEGORIES.map((c) => ({
+     ...c,
+-    games: GAME_UIS.filter((g) => getGame(g.id)?.meta.category === c.id),
++    games: LOBBY_GAMES.filter((g) => getGame(g.id)?.meta.category === c.id),
+   })).filter((g) => g.games.length > 0);
+   const tile = (ui: GameUI) => (
+     <GameTile
+@@ -162,12 +164,16 @@ export function Home() {
+       </header>
+ 
+       <section className="hero">
+-        <h1>
+-          与朋友，或与电脑，
+-          <br />
+-          来一局。
+-        </h1>
+-        <p>扑克、麻将与更多桌面游戏。打开网页即玩，无需下载。</p>
++        {!singleGame && (
++          <>
++            <h1>
++              与朋友，或与电脑，
++              <br />
++              来一局。
++            </h1>
++            <p>麻将与斗地主。打开网页即玩，无需下载。</p>
++          </>
++        )}
+         <form
+           className="join"
+           onSubmit={(e) => {
+diff --git i/apps/web/src/screens/SettingsSheet.tsx w/apps/web/src/screens/SettingsSheet.tsx
+index be4ade6..debedbe 100644
+--- i/apps/web/src/screens/SettingsSheet.tsx
++++ w/apps/web/src/screens/SettingsSheet.tsx
+@@ -1,8 +1,5 @@
+ import { useState } from 'react';
+-import { Button, Field, Segmented, Sheet, Switch, toast } from '../components/ui';
+-import { testConnection } from '../lib/ai/agent';
+-import type { AiProtocol } from '../lib/ai/settings';
+-import { AI_DEFAULTS, aiSettings } from '../lib/ai/settings';
++import { Field, Segmented, Sheet, Switch } from '../components/ui';
+ import { Avatar } from '../components/Seat';
+ import type { AvatarTheme } from '../components/pixel/characters';
+ import { CHARACTERS, THEME_NAME, getCharacter } from '../components/pixel/characters';
+@@ -10,7 +7,7 @@ import { CharacterSprite } from '../components/pixel/CharacterSprite';
+ import { PixelAvatar } from '../components/pixel/PixelAvatar';
+ import type { VirtualCharacter } from '../lib/characters';
+ import { figureHeight, findCharacter, useCharacters } from '../lib/characters';
+-import { BOT_PACES, profile, settings } from '../lib/store';
++import { BOT_PACES, nameFromPortal, profile, settings } from '../lib/store';
+ import type { BotPace, FeltTheme } from '../lib/store';
+ 
+ export const FELTS: { value: FeltTheme; label: string; color: string }[] = [
+@@ -34,6 +31,7 @@ export function NameEditor() {
+       <input
+         value={draft}
+         maxLength={12}
++        disabled={nameFromPortal}
+         onChange={(e) => setDraft(e.target.value)}
+         onBlur={commit}
+         onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+@@ -167,97 +165,6 @@ function AvatarSection() {
+   );
+ }
+ 
+-/** AI 人机：接口设置（只保存在本机浏览器） */
+-function AiSection() {
+-  const a = aiSettings.use();
+-  const d = AI_DEFAULTS[a.protocol];
+-  const [testing, setTesting] = useState(false);
+-  const test = async () => {
+-    setTesting(true);
+-    try {
+-      const reply = await testConnection();
+-      toast(`连接成功：${reply}`);
+-    } catch (e) {
+-      toast(`连接失败：${e instanceof Error ? e.message : String(e)}`, 'error');
+-    } finally {
+-      setTesting(false);
+-    }
+-  };
+-  return (
+-    <div className="field field--stack ai-settings">
+-      <div className="field__label">
+-        <span>AI 人机</span>
+-        <small>点电脑玩家头像上方的 ✨ 唤醒，由大模型接管它出牌和聊天</small>
+-      </div>
+-      <Segmented<AiProtocol>
+-        value={a.protocol}
+-        onChange={(protocol) => aiSettings.set({ protocol })}
+-        options={[
+-          { value: 'anthropic', label: 'Anthropic' },
+-          { value: 'openai', label: 'OpenAI 兼容' },
+-        ]}
+-      />
+-      <label className="ai-input">
+-        <span>接口地址</span>
+-        <input
+-          value={a.baseUrl}
+-          placeholder={d.baseUrl}
+-          onChange={(e) => aiSettings.set({ baseUrl: e.target.value })}
+-          spellCheck={false}
+-          inputMode="url"
+-        />
+-      </label>
+-      <label className="ai-input">
+-        <span>API Key</span>
+-        <input
+-          type="password"
+-          value={a.apiKey}
+-          placeholder={a.protocol === 'anthropic' ? 'sk-ant-…' : 'sk-…'}
+-          onChange={(e) => aiSettings.set({ apiKey: e.target.value })}
+-          autoComplete="off"
+-          spellCheck={false}
+-        />
+-      </label>
+-      <label className="ai-input">
+-        <span>模型</span>
+-        <input
+-          value={a.model}
+-          placeholder={d.model || '例如 deepseek-chat、qwen-plus'}
+-          onChange={(e) => aiSettings.set({ model: e.target.value })}
+-          spellCheck={false}
+-        />
+-      </label>
+-      <div className="ai-row">
+-        <span>发言</span>
+-        <Segmented<number>
+-          value={a.chat}
+-          onChange={(chat) => aiSettings.set({ chat: chat as 0 | 1 | 2 | 3 })}
+-          options={[
+-            { value: 0, label: '不说话' },
+-            { value: 1, label: '偶尔' },
+-            { value: 2, label: '适中' },
+-            { value: 3, label: '话痨' },
+-          ]}
+-        />
+-      </div>
+-      <div className="ai-row">
+-        <span>
+-          经服务器转发
+-          <small>浏览器直连被跨域拦截时开启（需要部署了闲亭服务器）</small>
+-        </span>
+-        <Switch checked={a.proxy} onChange={(proxy) => aiSettings.set({ proxy })} />
+-      </div>
+-      <Button variant="secondary" size="sm" onClick={test} disabled={testing || !a.apiKey.trim()}>
+-        {testing ? '测试中…' : '测试连接'}
+-      </Button>
+-      <p className="field__note">
+-        Key
+-        只保存在这台设备的浏览器里；对局信息只发给你填写的接口（开启转发时经本站服务器中转，服务器不保存）。
+-      </p>
+-    </div>
+-  );
+-}
+-
+ export function SettingsSheet({
+   open,
+   onClose,
+@@ -273,13 +180,15 @@ export function SettingsSheet({
+     <Sheet open={open} onClose={onClose} title={showProfile ? '设置' : '外观'}>
+       {showProfile && (
+         <>
+-          <Field label="昵称" hint="联机时其他玩家看到的名字">
++          <Field
++            label="昵称"
++            hint={nameFromPortal ? '使用门户显示名，在个人中心修改' : '联机时其他玩家看到的名字'}
++          >
+             <NameEditor />
+           </Field>
+           <AvatarSection />
+         </>
+       )}
+-      <AiSection />
+       <Field label="桌布">
+         <div className="felt-picker">
+           {FELTS.map((f) => (
+diff --git i/apps/web/src/screens/SetupSheet.tsx w/apps/web/src/screens/SetupSheet.tsx
+index c2a4417..cebf651 100644
+--- i/apps/web/src/screens/SetupSheet.tsx
++++ w/apps/web/src/screens/SetupSheet.tsx
+@@ -88,8 +88,7 @@ export function SetupSheet({
+   const start = () => {
+     lastSetup.set({ [gameId]: { players, options } });
+     if (mode === 'online') {
+-      online.connect();
+-      online.send({ t: 'create', gameId, options, seats: players });
++      online.createRoom({ gameId, options, seats: players });
+     }
+     onStart();
+     onClose();
+diff --git i/apps/web/vite.config.ts w/apps/web/vite.config.ts
+index afd80e5..e7b5b12 100644
+--- i/apps/web/vite.config.ts
++++ w/apps/web/vite.config.ts
+@@ -16,6 +16,8 @@ const isolation = {
+ };
+ 
+ export default defineConfig({
++  // 相对路径：挂在反代的任意子路径下都能用
++  base: './',
+   plugins: [react()],
+   define: { 'import.meta.env.VITE_APP_VERSION': JSON.stringify(version) },
+   preview: { headers: isolation },
