@@ -2,7 +2,7 @@
 
 设计原则：
   · 静态单人经典游戏直接随 /games/<slug>/ 提供，零额外后端开销；
-  · 多人联机服务（麻将与斗地主 / Scribble.rs / TOSIOS / Web CS 1.6）作为宿主机/同网段独立服务挂载，
+  · 多人联机服务（麻将、斗地主与掼蛋 / Scribble.rs / TOSIOS / Web CS 1.6）作为宿主机/同网段独立服务挂载，
     接口通过极速并发 TCP 探测返回真实在线状态，未部署或待补资源包时优雅提示；
   · 仅向已登录成员开放，且支持管理台「站点设置 → 娱乐中心」实时开关。
 """
@@ -120,6 +120,20 @@ async def list_games(request: Request, _user: dict = Depends(require_user)) -> d
             "status_label": "在线 · 实时联机" if tt_ok else "服务未启动",
             "upstream": "solitern/DeskPark (MIT)",
             "accent": "clay",
+        },
+        {
+            "id": "guandan",
+            "title": "掼蛋",
+            "subtitle": "两副牌 2v2 升级 · 逢人配 · 进贡接风",
+            "category": "multiplayer",
+            "mode_label": "多人棋牌 · 4 人 2v2",
+            "description": "四人组队对家配合，支持从 2 / 8 / Q 打起、逢人配与进贡还贡；建房发链接即可入座，空位由电脑补齐。",
+            "url": f"{tt_url}?game=guandan",
+            "embeddable": True,
+            "status": "online" if tt_ok else "offline",
+            "status_label": "在线 · 实时联机" if tt_ok else "服务未启动",
+            "upstream": "solitern/DeskPark (MIT)",
+            "accent": "sky",
         },
         {
             "id": "cs16",

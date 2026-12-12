@@ -1861,7 +1861,7 @@ export async function renderGames(root, params, ctx) {
     <div class="page-head">
       <div>
         <h1>娱乐中心</h1>
-        <p>直接挂载成熟开源网页游戏：多人局域网联机（麻将 / 斗地主 / 你画我猜 / 像素枪战 / CS 1.6）与零后端经典街机。</p>
+        <p>直接挂载成熟开源网页游戏：多人局域网联机（麻将 / 斗地主 / 掼蛋 / 你画我猜 / 像素枪战 / CS 1.6）与零后端经典街机。</p>
       </div>
       <div class="segmented" id="games-filter" role="group" aria-label="游戏分类">
         <button type="button" data-cat="all" aria-pressed="true">全部</button>

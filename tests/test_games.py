@@ -17,7 +17,7 @@ def test_games_returns_mounted_catalog_when_logged_in(client, clean_db, as_user)
     data = res.json()
     assert data["enabled"] is True
     ids = {item["id"] for item in data["items"]}
-    assert {"mahjong", "doudizhu", "cs16", "scribblers", "tosios", "2048", "tetris", "hextris"} <= ids
+    assert {"mahjong", "doudizhu", "guandan", "cs16", "scribblers", "tosios", "2048", "tetris", "hextris"} <= ids
 
 
 def test_games_respects_admin_site_switch(client, clean_db, as_user):
@@ -105,8 +105,9 @@ def test_proxied_game_urls_probe_local_service_ports(client, clean_db, as_user, 
     assert items["cs16"]["url"] == "http://192.168.100.138:27016/"
     assert items["mahjong"]["url"] == "/arcade/tabletop/?game=sichuan"
     assert items["doudizhu"]["url"] == "/arcade/tabletop/?game=doudizhu"
+    assert items["guandan"]["url"] == "/arcade/tabletop/?game=guandan"
     assert all(i["status"] == "online" for i in items.values())
-    # 麻将与斗地主是同一个服务，只探测一次
+    # 麻将、斗地主与掼蛋是同一个服务，只探测一次
     assert sorted(seen) == [("127.0.0.1", 8091), ("127.0.0.1", 8092), ("127.0.0.1", 8093), ("127.0.0.1", 27016)]
 
 
@@ -121,7 +122,7 @@ def test_tabletop_games_are_embeddable_multiplayer_and_offline_without_service(
     monkeypatch.setattr(games_router, "_tcp_alive", down)
     as_user("gamer6")
     items = {i["id"]: i for i in client.get("/api/games").json()["items"]}
-    for gid in ("mahjong", "doudizhu"):
+    for gid in ("mahjong", "doudizhu", "guandan"):
         assert items[gid]["category"] == "multiplayer"
         assert items[gid]["embeddable"] is True
         assert items[gid]["status"] == "offline"
