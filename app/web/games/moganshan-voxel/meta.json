@@ -1,0 +1,122 @@
+{
+  "name": "莫干山地信实验室",
+  "nameEn": "Mogan Geospatial Information Lab",
+  "width": 384,
+  "height": 64,
+  "depth": 560,
+  "groundY": 4,
+  "campusRotDeg": 4.23,
+  "originLatLon": [
+    30.5132,
+    119.9665
+  ],
+  "boundsCampus": {
+    "uMin": -224,
+    "uMax": 160,
+    "vMin": -288,
+    "vMax": 272
+  },
+  "rooftopSigns": [
+    {
+      "id": "sign-north",
+      "title": "莫干山地信实验室",
+      "subtitle": "Moganshan Geospatial Information Laboratory",
+      "x": 238.76,
+      "y": 54.0,
+      "z": 277.67,
+      "width": 23.0,
+      "height": 4.8,
+      "rotY": 3.1416
+    },
+    {
+      "id": "sign-east",
+      "title": "莫干山地信实验室",
+      "subtitle": "Moganshan Geospatial Information Laboratory",
+      "x": 260.96,
+      "y": 54.0,
+      "z": 291.2,
+      "width": 19.6,
+      "height": 4.5,
+      "rotY": 1.5708
+    }
+  ],
+  "landmarks": [
+    {
+      "id": "aerial",
+      "name": "高空全景",
+      "desc": "鸟瞰莫干山实验室全区与楼顶铭牌",
+      "x": 328,
+      "y": 66,
+      "z": 412,
+      "yaw": 0.62,
+      "pitch": -0.34,
+      "fly": true
+    },
+    {
+      "id": "sign_view",
+      "name": "实验室铭牌",
+      "desc": "近景瞻仰莫干山地信实验室楼顶标识",
+      "x": 289.0,
+      "y": 58,
+      "z": 247.7,
+      "yaw": 2.36,
+      "pitch": -0.04,
+      "fly": true
+    },
+    {
+      "id": "lab_plaza",
+      "name": "实验室大道",
+      "desc": "东樵街仰望莫干山地信实验室主楼",
+      "x": 324.5,
+      "y": 6,
+      "z": 350.5,
+      "yaw": 0.72,
+      "pitch": 0.24,
+      "fly": false
+    },
+    {
+      "id": "courtyard",
+      "name": "园区中庭",
+      "desc": "科研楼与小院之间",
+      "x": 246.5,
+      "y": 6,
+      "z": 379.5,
+      "yaw": -0.65,
+      "pitch": 0.08,
+      "fly": false
+    },
+    {
+      "id": "hall",
+      "name": "科技展馆前",
+      "desc": "长条主馆与树荫大道",
+      "x": 173.5,
+      "y": 6,
+      "z": 264.5,
+      "yaw": 0.15,
+      "pitch": 0.12,
+      "fly": false
+    },
+    {
+      "id": "track",
+      "name": "蓝色跑道",
+      "desc": "操场绿茵与蓝色跑道",
+      "x": 113.5,
+      "y": 6,
+      "z": 401.5,
+      "yaw": -0.65,
+      "pitch": 0.08,
+      "fly": false
+    },
+    {
+      "id": "lakeside",
+      "name": "北侧十字路口",
+      "desc": "会展大厅与四向斑马线",
+      "x": 307.5,
+      "y": 6,
+      "z": 100.5,
+      "yaw": 0.85,
+      "pitch": 0.08,
+      "fly": false
+    }
+  ]
+}

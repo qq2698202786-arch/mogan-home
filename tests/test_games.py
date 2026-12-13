@@ -17,7 +17,7 @@ def test_games_returns_mounted_catalog_when_logged_in(client, clean_db, as_user)
     data = res.json()
     assert data["enabled"] is True
     ids = {item["id"] for item in data["items"]}
-    assert {"mahjong", "doudizhu", "guandan", "cs16", "scribblers", "tosios", "2048", "tetris", "hextris"} <= ids
+    assert {"mahjong", "doudizhu", "guandan", "cs16", "scribblers", "tosios", "moganshan-voxel", "2048", "tetris", "hextris"} <= ids
 
 
 def test_games_respects_admin_site_switch(client, clean_db, as_user):
@@ -29,7 +29,7 @@ def test_games_respects_admin_site_switch(client, clean_db, as_user):
 
 
 def test_static_mounted_games_are_served(client, clean_db):
-    for slug in ("2048", "tetris", "hextris"):
+    for slug in ("moganshan-voxel", "2048", "tetris", "hextris"):
         res = client.get(f"/games/{slug}/")
         assert res.status_code == 200, slug
         assert "<html" in res.text.lower() or "<!doctype" in res.text.lower()
@@ -159,7 +159,7 @@ def test_static_games_do_not_load_or_report_to_outside_hosts():
         r"""|google-analytics|googlesyndication""",
         re.I,
     )
-    for slug in ("2048", "tetris", "hextris"):
+    for slug in ("moganshan-voxel", "2048", "tetris", "hextris"):
         for path in _static_game_files(slug)[1]:
             found = loads.findall(path.read_text("utf-8"))
             assert not found, f"{path.name}: {found}"
@@ -169,6 +169,7 @@ def test_static_games_are_in_chinese():
     import re
 
     english = {
+        "moganshan-voxel": ["New Game", "Game Over"],
         "2048": ["New Game", "Try again", "Keep going", "How to play", "You win", "Game over!"],
         "tetris": ["Press Space", "<p>score", "<p>rows"],
         "hextris": ["HIGH SCORE", "GAME OVER", "Game Paused", "HOW TO PLAY", "arrow keys", "'Play!'", "SHARE MY"],

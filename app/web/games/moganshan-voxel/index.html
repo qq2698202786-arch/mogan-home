@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>莫干山地信实验室 · Mogan Geospatial Information Lab</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #0c1420; color: #f3f7fb;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+      user-select: none; -webkit-user-select: none;
+    }
+    #viewport { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; }
+    #viewport.locked { cursor: none; }
+
+    /* Crosshair */
+    #crosshair {
+      position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
+      width: 18px; height: 18px; pointer-events: none; opacity: 0; transition: opacity .15s;
+    }
+    #crosshair.show { opacity: .88; }
+    #crosshair::before, #crosshair::after {
+      content: ""; position: absolute; background: rgba(255,255,255,.92);
+      box-shadow: 0 0 2px rgba(0,0,0,.85);
+    }
+    #crosshair::before { left: 8px; top: 1px; width: 2px; height: 16px; }
+    #crosshair::after  { top: 8px; left: 1px; height: 2px; width: 16px; }
+
+    /* HUD panels */
+    .hud { transition: opacity .2s; }
+    body.hud-hidden .hud { opacity: 0; pointer-events: none; }
+
+    .top-left {
+      position: fixed; top: 14px; left: 14px; z-index: 10;
+      display: flex; flex-direction: column; gap: 8px; max-width: 340px;
+    }
+    .glass {
+      background: rgba(12, 18, 28, .66);
+      backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+      border: 1px solid rgba(255,255,255,.14);
+      border-radius: 12px;
+      box-shadow: 0 8px 24px rgba(0,0,0,.28);
+    }
+    .title-card { padding: 10px 14px; }
+    .title-card h1 { font-size: 15px; font-weight: 700; letter-spacing: .02em; display: flex; align-items: center; gap: 8px; }
+    .badge {
+      font-size: 10px; font-weight: 600; padding: 2px 6px; border-radius: 999px;
+      background: rgba(74, 214, 154, .2); color: #7af0bd; border: 1px solid rgba(122,240,189,.35);
+    }
+    .title-card .sub { font-size: 11.5px; color: rgba(230,240,250,.72); margin-top: 3px; }
+
+    .status-bar {
+      display: flex; align-items: center; gap: 8px; padding: 7px 12px;
+      font-size: 11.5px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: rgba(235,244,255,.88); flex-wrap: wrap;
+    }
+    .mode-pill {
+      padding: 2px 7px; border-radius: 6px; font-weight: 700; font-size: 11px;
+      background: rgba(74, 168, 255, .22); color: #8fd0ff; border: 1px solid rgba(143,208,255,.35);
+      cursor: pointer;
+    }
+    .mode-pill.walk { background: rgba(114, 214, 114, .22); color: #9ff09f; border-color: rgba(159,240,159,.35); }
+
+    .top-right {
+      position: fixed; top: 14px; right: 14px; z-index: 10;
+      display: flex; flex-direction: column; align-items: flex-end; gap: 8px;
+    }
+    .toolbar { display: flex; gap: 4px; padding: 5px; }
+    .btn {
+      appearance: none; border: 1px solid rgba(255,255,255,.12);
+      background: rgba(255,255,255,.07); color: #eef5fc;
+      padding: 6px 10px; border-radius: 8px; font-size: 12px; font-weight: 500;
+      cursor: pointer; transition: background .15s, border-color .15s, transform .08s;
+      white-space: nowrap;
+    }
+    .btn:hover { background: rgba(255,255,255,.16); border-color: rgba(255,255,255,.28); }
+    .btn.active { background: rgba(92, 184, 255, .28); border-color: rgba(130, 206, 255, .6); color: #fff; }
+    .btn:active { transform: scale(.97); }
+
+    .minimap-wrap {
+      padding: 6px; position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px;
+    }
+    #minimap {
+      width: 126px; height: 168px; border-radius: 7px; display: block;
+      image-rendering: pixelated; border: 1px solid rgba(255,255,255,.16);
+      background: #141c24;
+    }
+    .minimap-label { font-size: 10px; color: rgba(220,234,248,.68); letter-spacing: .04em; }
+
+    /* Landmark bar */
+    .bottom-dock {
+      position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); z-index: 10;
+      display: flex; flex-direction: column; align-items: center; gap: 6px;
+      max-width: calc(100vw - 24px);
+    }
+    .landmarks {
+      display: flex; gap: 5px; padding: 6px; overflow-x: auto; max-width: 100%;
+      scrollbar-width: none;
+    }
+    .landmarks::-webkit-scrollbar { display: none; }
+    .lm-btn {
+      display: flex; align-items: center; gap: 5px;
+      padding: 6px 10px; font-size: 12px; border-radius: 8px;
+      background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.12);
+      color: #eef5fc; cursor: pointer; white-space: nowrap;
+    }
+    .lm-btn:hover { background: rgba(255,255,255,.18); }
+    .lm-btn.active { background: rgba(74, 214, 154, .26); border-color: rgba(122, 240, 189, .55); }
+    .lm-key {
+      display: inline-grid; place-items: center; width: 17px; height: 17px;
+      border-radius: 4px; font-size: 10px; font-weight: 700;
+      background: rgba(0,0,0,.35); color: rgba(255,255,255,.78);
+    }
+
+    .help-hint {
+      font-size: 11px; color: rgba(230,242,255,.78);
+      background: rgba(12,18,28,.58); padding: 4px 11px; border-radius: 999px;
+      border: 1px solid rgba(255,255,255,.1);
+      text-align: center;
+    }
+
+    /* Loading overlay */
+    #loader {
+      position: fixed; inset: 0; z-index: 30;
+      background: radial-gradient(circle at 50% 35%, #16263d, #090f18 75%);
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+      transition: opacity .35s;
+    }
+    #loader.done { display: none; }
+    .loader-title { font-size: 20px; font-weight: 700; letter-spacing: .04em; }
+    .loader-sub { font-size: 13px; color: rgba(215,230,246,.75); }
+    .progress-track {
+      width: 260px; height: 7px; border-radius: 999px;
+      background: rgba(255,255,255,.12); overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%; width: 0%; background: linear-gradient(90deg, #54d4a8, #5cb8ff);
+      transition: width .12s;
+    }
+
+    /* Mobile controls */
+    .touch-pad {
+      display: none; position: fixed; bottom: 84px; left: 14px; z-index: 12;
+      grid-template-columns: repeat(3, 42px); grid-template-rows: repeat(3, 42px); gap: 5px;
+    }
+    .touch-pad button, .touch-vert button {
+      border-radius: 10px; border: 1px solid rgba(255,255,255,.22);
+      background: rgba(12,18,28,.62); color: #fff; font-size: 16px; font-weight: 700;
+      touch-action: none;
+    }
+    .touch-vert {
+      display: none; position: fixed; bottom: 84px; right: 14px; z-index: 12;
+      flex-direction: column; gap: 6px;
+    }
+    .touch-vert button { width: 46px; height: 42px; font-size: 13px; }
+
+    @media (max-width: 720px) {
+      .minimap-wrap { display: none; }
+      .help-hint { display: none; }
+      .top-left { top: 10px; left: 10px; max-width: calc(100vw - 20px); }
+      .top-right { top: 96px; right: 10px; }
+      .title-card { padding: 7px 10px; }
+      .title-card h1 { font-size: 13px; }
+      .title-card .sub { display: none; }
+      .toolbar { padding: 4px; }
+      .toolbar .btn { padding: 5px 8px; font-size: 11px; }
+      .touch-pad { display: grid; }
+      .touch-vert { display: flex; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="viewport"></canvas>
+  <div id="crosshair"></div>
+
+  <div id="loader">
+    <div class="loader-title">莫干山地信实验室</div>
+    <div class="loader-sub" id="loader-status">Mogan Geospatial Information Lab · 正在加载实景体素…</div>
+    <div class="progress-track"><div class="progress-fill" id="loader-bar"></div></div>
+  </div>
+
+  <div class="top-left hud">
+    <div class="glass title-card">
+      <h1>莫干山地信实验室 <span class="badge">实景体素</span></h1>
+      <div class="sub">Mogan Geospatial Information Lab · 1 方块 = 1 米 · 仅探索模式</div>
+    </div>
+    <div class="glass status-bar">
+      <button class="mode-pill" id="btn-mode" title="按 F 或双击空格切换步行/飞行">飞行中</button>
+      <span id="hud-coords">X 0 · Y 0 · Z 0</span>
+      <span id="hud-dir">N</span>
+      <span id="hud-fps">-- FPS</span>
+    </div>
+  </div>
+
+  <div class="top-right hud">
+    <div class="glass toolbar">
+      <button class="btn active" data-time="day">晴昼</button>
+      <button class="btn" data-time="sunset">落日</button>
+      <button class="btn" data-time="night">星夜</button>
+      <button class="btn" id="btn-fs" title="全屏">全屏</button>
+    </div>
+    <div class="glass minimap-wrap">
+      <canvas id="minimap" width="126" height="168"></canvas>
+      <div class="minimap-label">园区平面图（N ↑）</div>
+    </div>
+  </div>
+
+  <div class="touch-pad hud" id="touch-pad">
+    <span></span><button data-hold="KeyW">↑</button><span></span>
+    <button data-hold="KeyA">←</button><button data-hold="KeyS">↓</button><button data-hold="KeyD">→</button>
+    <span></span><span></span><span></span>
+  </div>
+  <div class="touch-vert hud" id="touch-vert">
+    <button data-hold="Space">升</button>
+    <button data-hold="KeyC">降</button>
+  </div>
+
+  <div class="bottom-dock hud">
+    <div class="glass landmarks" id="landmarks"></div>
+    <div class="help-hint">点击画面进入漫游视角（ESC 退出）· 拖拽也可旋转视角 · WASD 移动 · 空格起跳/上升 · F 切换步行/飞行 · Shift 加速 · 1-7 地标传送 · H 隐藏界面</div>
+  </div>
+
+  <script src="./vendor/three.min.js"></script>
+  <script src="./explorer.js"></script>
+</body>
+</html>
