@@ -1,9 +1,9 @@
 #!/bin/bash
-# 构建门户版 DeskPark（麻将 / 斗地主）。在能联网的机器上执行，产物再经局域网传到 .138。
+# 构建门户版 DeskPark（麻将 / 斗地主 / 掼蛋）。在能联网的机器上执行，产物再经局域网传到 .138。
 #   deploy/tabletop/build.sh <空的工作目录> <输出 tabletop.tgz>
 set -euo pipefail
 COMMIT=72cb311962ff7d4e6a50a61367c3ccadfaf2ef5e
-GAMES=doudizhu,sichuan
+GAMES=doudizhu,guandan,sichuan
 HERE=$(cd "$(dirname "$0")" && pwd)
 WORK=$(realpath -m "$1"); OUT=$(realpath -m "$2")
 

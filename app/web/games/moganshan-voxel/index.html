@@ -1,0 +1,395 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>莫干山地信实验室 · Mogan Geospatial Information Lab</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #0c1420; color: #f3f7fb;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+      user-select: none; -webkit-user-select: none;
+    }
+    #viewport { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; }
+    #viewport.locked { cursor: none; }
+    #viewport.build-cursor { cursor: crosshair; }
+
+    /* Crosshair */
+    #crosshair {
+      position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
+      width: 18px; height: 18px; pointer-events: none; opacity: 0; transition: opacity .15s;
+    }
+    #crosshair.show { opacity: .92; }
+    #crosshair::before, #crosshair::after {
+      content: ""; position: absolute; background: rgba(255,255,255,.94);
+      box-shadow: 0 0 3px rgba(0,0,0,.9);
+    }
+    #crosshair::before { left: 8px; top: 1px; width: 2px; height: 16px; }
+    #crosshair::after  { top: 8px; left: 1px; height: 2px; width: 16px; }
+
+    /* HUD */
+    .hud { transition: opacity .2s; }
+    body.hud-hidden .hud { opacity: 0; pointer-events: none; }
+
+    .glass {
+      background: rgba(12, 18, 28, .70);
+      backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+      border: 1px solid rgba(255,255,255,.15);
+      border-radius: 12px;
+      box-shadow: 0 8px 24px rgba(0,0,0,.32);
+    }
+
+    .top-left {
+      position: fixed; top: 12px; left: 12px; z-index: 10;
+      display: flex; flex-direction: column; gap: 7px; max-width: 390px;
+    }
+    .title-card { padding: 9px 13px; }
+    .title-card h1 { font-size: 14.5px; font-weight: 700; letter-spacing: .02em; display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+    .badge {
+      font-size: 10px; font-weight: 600; padding: 2px 7px; border-radius: 999px;
+      background: rgba(74, 214, 154, .2); color: #7af0bd; border: 1px solid rgba(122,240,189,.35);
+    }
+    .badge--sim {
+      background: rgba(255, 196, 74, .18); color: #ffd97d; border-color: rgba(255, 217, 125, .36);
+    }
+    .title-card .sub { font-size: 11px; color: rgba(230,240,250,.74); margin-top: 3px; }
+
+    .status-bar {
+      display: flex; align-items: center; gap: 6px; padding: 6px 10px;
+      font-size: 11px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: rgba(235,244,255,.88); flex-wrap: wrap;
+    }
+    .pill {
+      padding: 3px 8px; border-radius: 7px; font-weight: 700; font-size: 11px;
+      font-family: inherit; cursor: pointer;
+      border: 1px solid rgba(255,255,255,.22); background: rgba(255,255,255,.09); color: #eef5fc;
+      transition: background .15s, border-color .15s, transform .08s;
+    }
+    .pill:hover { background: rgba(255,255,255,.18); }
+    .pill:active { transform: scale(.97); }
+    .pill--fly  { background: rgba(74, 168, 255, .24); color: #9cd6ff; border-color: rgba(143,208,255,.42); }
+    .pill--walk { background: rgba(114, 214, 114, .24); color: #a7f4a7; border-color: rgba(159,240,159,.42); }
+    .pill--3p   { background: rgba(186, 122, 255, .28); color: #e2c4ff; border-color: rgba(212,172,255,.52); }
+    .pill--build { background: rgba(255, 168, 64, .28); color: #ffd28c; border-color: rgba(255,198,108,.55); }
+    .pill--online {
+      display: inline-flex; align-items: center; gap: 5px;
+      background: rgba(63, 240, 184, .18); color: #8af7d2; border-color: rgba(63, 240, 184, .44);
+    }
+    .pill--online.offline {
+      background: rgba(255, 255, 255, .08); color: rgba(220, 234, 248, .72); border-color: rgba(255, 255, 255, .18);
+    }
+    .online-dot {
+      width: 6px; height: 6px; border-radius: 50%; background: #3ff0b8; display: inline-block;
+    }
+    .pill--online.offline .online-dot { background: #8c9aab; }
+
+    .roster-panel {
+      display: none; flex-direction: column; gap: 5px; padding: 8px 10px;
+      min-width: 220px; max-height: 220px; overflow-y: auto;
+    }
+    .roster-panel.show { display: flex; }
+    .roster-head {
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: 11px; color: rgba(220, 236, 250, .74); padding-bottom: 4px;
+      border-bottom: 1px solid rgba(255, 255, 255, .12);
+    }
+    .roster-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      font-size: 12px; color: #eef5fc;
+    }
+    .roster-meta { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .roster-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 128px; }
+    .roster-tag {
+      font-size: 10px; padding: 1px 5px; border-radius: 5px;
+      background: rgba(255,255,255,.1); color: rgba(225,240,255,.8); white-space: nowrap;
+    }
+    .roster-tp {
+      padding: 2px 7px; border-radius: 6px; font-size: 11px; cursor: pointer;
+      border: 1px solid rgba(92, 184, 255, .45); background: rgba(92, 184, 255, .2); color: #cfeaff;
+    }
+    .roster-tp:hover { background: rgba(92, 184, 255, .36); }
+
+    .avatar-bar {
+      display: none; align-items: center; gap: 5px; padding: 6px 9px; flex-wrap: wrap;
+    }
+    .avatar-bar.show { display: flex; }
+    .avatar-label { font-size: 11px; color: rgba(225,236,250,.75); margin-right: 2px; }
+    .av-btn {
+      padding: 3px 8px; border-radius: 7px; font-size: 11px; cursor: pointer;
+      border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.07); color: #eef5fc;
+    }
+    .av-btn:hover { background: rgba(255,255,255,.16); }
+    .av-btn.active { background: rgba(186, 122, 255, .32); border-color: rgba(224,186,255,.65); color: #fff; font-weight: 600; }
+
+    .top-right {
+      position: fixed; top: 12px; right: 12px; z-index: 10;
+      display: flex; flex-direction: column; align-items: flex-end; gap: 8px;
+    }
+    .toolbar { display: flex; gap: 4px; padding: 5px; flex-wrap: wrap; justify-content: flex-end; }
+    .btn {
+      appearance: none; border: 1px solid rgba(255,255,255,.13);
+      background: rgba(255,255,255,.07); color: #eef5fc;
+      padding: 5px 10px; border-radius: 8px; font-size: 12px; font-weight: 500;
+      cursor: pointer; transition: background .15s, border-color .15s, transform .08s;
+      white-space: nowrap;
+    }
+    .btn:hover { background: rgba(255,255,255,.16); border-color: rgba(255,255,255,.28); }
+    .btn.active { background: rgba(92, 184, 255, .28); border-color: rgba(130, 206, 255, .62); color: #fff; }
+    .btn--disco.active {
+      background: linear-gradient(135deg, rgba(255, 56, 180, .55), rgba(74, 178, 255, .55));
+      border-color: rgba(255, 170, 240, .85); color: #fff; font-weight: 700;
+      box-shadow: 0 0 14px rgba(255, 64, 196, .45);
+    }
+    .btn--music { display: none; }
+    .btn--music.show { display: inline-block; }
+    .btn--music.on { background: rgba(74, 232, 176, .3); border-color: rgba(128, 255, 208, .65); color: #fff; }
+    .btn:active { transform: scale(.97); }
+
+    .minimap-wrap {
+      padding: 6px; position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px;
+    }
+    #minimap {
+      width: 120px; height: 168px; border-radius: 7px; display: block;
+      image-rendering: pixelated; border: 1px solid rgba(255,255,255,.16);
+      background: #141c24;
+    }
+    .minimap-label { font-size: 10px; color: rgba(220,234,248,.68); letter-spacing: .04em; }
+
+    /* Bottom Dock: Build Hotbar + Landmarks */
+    .bottom-dock {
+      position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 10;
+      display: flex; flex-direction: column; align-items: center; gap: 6px;
+      max-width: calc(100vw - 20px);
+    }
+    .build-panel {
+      display: none; flex-direction: column; align-items: center; gap: 6px; width: 100%;
+    }
+    .build-panel.show { display: flex; }
+
+    .build-meta {
+      display: flex; align-items: center; gap: 8px; padding: 5px 10px; font-size: 11.5px;
+      flex-wrap: wrap; justify-content: center;
+    }
+    .build-meta .count { color: #ffd28c; font-weight: 700; }
+    .build-meta .sim-note { color: rgba(220,235,250,.72); font-size: 11px; }
+
+    .hotbar {
+      display: flex; gap: 5px; padding: 6px; overflow-x: auto; max-width: 100%; scrollbar-width: none;
+    }
+    .hotbar::-webkit-scrollbar { display: none; }
+    .slot {
+      display: flex; flex-direction: column; align-items: center; gap: 3px;
+      padding: 5px 6px; min-width: 56px; border-radius: 8px; cursor: pointer;
+      background: rgba(255,255,255,.06); border: 1.5px solid rgba(255,255,255,.14);
+      color: #eef5fc; position: relative; transition: border-color .12s, background .12s, transform .08s;
+    }
+    .slot:hover { background: rgba(255,255,255,.14); }
+    .slot.active {
+      background: rgba(255, 178, 72, .25); border-color: #ffca68;
+      box-shadow: 0 0 12px rgba(255, 190, 84, .35); transform: translateY(-2px);
+    }
+    .slot canvas {
+      width: 28px; height: 28px; image-rendering: pixelated;
+      border-radius: 4px; border: 1px solid rgba(255,255,255,.22);
+    }
+    .slot-name { font-size: 10px; white-space: nowrap; color: rgba(240,246,255,.88); }
+    .slot-num {
+      position: absolute; top: 2px; left: 4px; font-size: 9px; font-weight: 700;
+      color: rgba(255,255,255,.72); text-shadow: 0 1px 2px #000;
+    }
+
+    .landmarks {
+      display: flex; gap: 5px; padding: 5px; overflow-x: auto; max-width: 100%; scrollbar-width: none;
+    }
+    .landmarks::-webkit-scrollbar { display: none; }
+    .lm-btn {
+      display: flex; align-items: center; gap: 5px;
+      padding: 5px 9px; font-size: 11.5px; border-radius: 8px;
+      background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.12);
+      color: #eef5fc; cursor: pointer; white-space: nowrap;
+    }
+    .lm-btn:hover { background: rgba(255,255,255,.18); }
+    .lm-btn.active { background: rgba(74, 214, 154, .26); border-color: rgba(122, 240, 189, .55); }
+    .lm-key {
+      display: inline-grid; place-items: center; width: 16px; height: 16px;
+      border-radius: 4px; font-size: 10px; font-weight: 700;
+      background: rgba(0,0,0,.35); color: rgba(255,255,255,.78);
+    }
+
+    .help-hint {
+      font-size: 11px; color: rgba(230,242,255,.8);
+      background: rgba(12,18,28,.62); padding: 4px 11px; border-radius: 999px;
+      border: 1px solid rgba(255,255,255,.1); text-align: center;
+    }
+
+    /* Disco Banner */
+    #disco-banner {
+      display: none; position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 11;
+      padding: 5px 14px; border-radius: 999px; font-size: 12px; font-weight: 700; letter-spacing: .06em;
+      background: linear-gradient(90deg, rgba(255,50,175,.82), rgba(74,172,255,.82));
+      border: 1px solid rgba(255,220,255,.7); color: #fff;
+      box-shadow: 0 0 22px rgba(255,60,180,.55);
+      pointer-events: none;
+    }
+    #disco-banner.show { display: block; }
+
+    /* Toast */
+    #toast {
+      position: fixed; top: 56px; left: 50%; transform: translateX(-50%); z-index: 20;
+      padding: 6px 14px; border-radius: 999px; font-size: 12px; font-weight: 600;
+      background: rgba(12, 20, 32, .86); border: 1px solid rgba(255,255,255,.22); color: #fff;
+      opacity: 0; pointer-events: none; transition: opacity .2s;
+    }
+    #toast.show { opacity: 1; }
+
+    /* Loading overlay */
+    #loader {
+      position: fixed; inset: 0; z-index: 30;
+      background: radial-gradient(circle at 50% 35%, #16263d, #090f18 75%);
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+    }
+    #loader.done { display: none; }
+    .loader-title { font-size: 20px; font-weight: 700; letter-spacing: .04em; }
+    .loader-sub { font-size: 13px; color: rgba(215,230,246,.75); }
+    .progress-track { width: 260px; height: 7px; border-radius: 999px; background: rgba(255,255,255,.12); overflow: hidden; }
+    .progress-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #54d4a8, #5cb8ff); transition: width .12s; }
+
+    /* Mobile controls */
+    .touch-pad {
+      display: none; position: fixed; bottom: 130px; left: 10px; z-index: 12;
+      grid-template-columns: repeat(3, 40px); grid-template-rows: repeat(3, 40px); gap: 5px;
+    }
+    .touch-pad button, .touch-vert button {
+      border-radius: 10px; border: 1px solid rgba(255,255,255,.22);
+      background: rgba(12,18,28,.68); color: #fff; font-size: 14px; font-weight: 700;
+      touch-action: none;
+    }
+    .touch-vert {
+      display: none; position: fixed; bottom: 130px; right: 10px; z-index: 12;
+      flex-direction: column; gap: 6px;
+    }
+    .touch-vert button { width: 46px; height: 38px; font-size: 12px; }
+    .touch-build { display: none; }
+    .touch-build.show { display: inline-block; background: rgba(255,168,64,.42); border-color: rgba(255,204,116,.7); }
+
+    @media (max-width: 760px) {
+      .minimap-wrap { display: none; }
+      .help-hint { display: none; }
+      #disco-banner { display: none !important; }
+      .top-left { top: 8px; left: 8px; max-width: calc(100vw - 16px); gap: 5px; }
+      .top-right { top: 96px; right: 8px; max-width: calc(100vw - 16px); }
+      body.cam-3p .top-right { top: 138px; }
+      .title-card { padding: 6px 10px; }
+      .title-card h1 { font-size: 13px; }
+      .title-card .sub { display: none; }
+      .status-bar { padding: 5px 8px; font-size: 10.5px; gap: 5px; }
+      .avatar-label { display: none; }
+      .avatar-bar { padding: 4px 6px; gap: 4px; }
+      .av-btn { padding: 3px 6px; font-size: 10.5px; }
+      .toolbar { padding: 4px; }
+      .toolbar .btn { padding: 4px 7px; font-size: 11px; }
+      .build-meta { padding: 4px 8px; gap: 6px; font-size: 11px; }
+      .build-meta .build-hint, .build-meta .sim-note { display: none; }
+      .touch-pad { display: grid; bottom: 62px; }
+      .touch-vert { display: flex; bottom: 62px; }
+      body.build-on .touch-pad, body.build-on .touch-vert { bottom: 164px; }
+      .slot { min-width: 48px; padding: 4px; }
+      .slot canvas { width: 22px; height: 22px; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="viewport"></canvas>
+  <div id="crosshair"></div>
+  <div id="disco-banner" class="hud">✦ DISCO WORLD · 莫干山地信实验室派对模式 ✦</div>
+  <div id="toast"></div>
+
+  <div id="loader">
+    <div class="loader-title">莫干山地信实验室</div>
+    <div class="loader-sub" id="loader-status">Mogan Geospatial Information Lab · 正在加载体素世界…</div>
+    <div class="progress-track"><div class="progress-fill" id="loader-bar"></div></div>
+  </div>
+
+  <div class="top-left hud">
+    <div class="glass title-card">
+      <h1>
+        莫干山地信实验室
+        <span class="badge">实景体素</span>
+      </h1>
+      <div class="sub">Mogan Geospatial Information Lab · 1P/3P 角色 · 迪斯科模式 · 创意建造</div>
+    </div>
+    <div class="glass status-bar">
+      <button class="pill pill--fly" id="btn-mode" title="按 F 或双击空格切换步行/飞行">飞行中</button>
+      <button class="pill" id="btn-cam" title="按 V 切换第一人称 / 第三人称角色视角">第一人称</button>
+      <button class="pill" id="btn-build" title="按 B 切换探索模式 / 创意建造模式">探索模式</button>
+      <button class="pill pill--online offline" id="btn-online" title="查看园区在线成员并瞬移到队友身旁">
+        <span class="online-dot"></span><span id="online-label">连接中…</span>
+      </button>
+      <span id="hud-coords">X 0 · Y 0 · Z 0</span>
+      <span id="hud-dir">N</span>
+      <span id="hud-fps">-- FPS</span>
+    </div>
+    <div class="glass avatar-bar" id="avatar-bar">
+      <span class="avatar-label">角色外观:</span>
+      <button class="av-btn active" data-avatar="lab">科研白大褂</button>
+      <button class="av-btn" data-avatar="geo">测绘工程师</button>
+      <button class="av-btn" data-avatar="hacker">极客卫衣</button>
+      <button class="av-btn" data-avatar="disco">迪斯科达人</button>
+    </div>
+    <div class="glass roster-panel" id="roster-panel">
+      <div class="roster-head">
+        <span>园区在线成员</span>
+        <span id="roster-status">离线单人</span>
+      </div>
+      <div id="roster-list"></div>
+    </div>
+  </div>
+
+  <div class="top-right hud">
+    <div class="glass toolbar">
+      <button class="btn active" data-time="day">晴昼</button>
+      <button class="btn" data-time="sunset">落日</button>
+      <button class="btn" data-time="night">星夜</button>
+      <button class="btn btn--disco" data-time="disco">迪斯科</button>
+      <button class="btn btn--music" id="btn-music" title="切换合成器舞曲（本地生成，默认静音）">🔇 音乐</button>
+      <button class="btn" id="btn-fs" title="全屏">全屏</button>
+    </div>
+    <div class="glass minimap-wrap">
+      <canvas id="minimap" width="120" height="168"></canvas>
+      <div class="minimap-label">园区平面图（N ↑）</div>
+    </div>
+  </div>
+
+  <div class="touch-pad hud" id="touch-pad">
+    <span></span><button data-hold="KeyW">↑</button><span></span>
+    <button data-hold="KeyA">←</button><button data-hold="KeyS">↓</button><button data-hold="KeyD">→</button>
+    <span></span><span></span><span></span>
+  </div>
+  <div class="touch-vert hud" id="touch-vert">
+    <button class="touch-build" id="btn-touch-break">拆</button>
+    <button class="touch-build" id="btn-touch-place">放</button>
+    <button data-hold="Space">升</button>
+    <button data-hold="KeyC">降</button>
+  </div>
+
+  <div class="bottom-dock hud">
+    <div class="build-panel" id="build-panel">
+      <div class="glass build-meta">
+        <span class="build-hint">建造模式：左键拆方块 · 右键放方块 · 滚轮/1-9 选材</span>
+        <span class="count" id="build-count">已修改 0 块</span>
+        <span class="sim-note" id="build-sync-note">（本地保存）</span>
+        <button class="btn" id="btn-undo">撤销</button>
+        <button class="btn" id="btn-reset">重置园区</button>
+      </div>
+      <div class="glass hotbar" id="hotbar"></div>
+    </div>
+    <div class="glass landmarks" id="landmarks"></div>
+    <div class="help-hint">V 第一/第三人称 · B 探索/建造 · P 迪斯科模式 · F 步行/飞行 · WASD 移动 · 空格起跳/上升 · Shift 加速 · H 隐藏界面</div>
+  </div>
+
+  <script src="./vendor/three.min.js"></script>
+  <script src="./explorer.js"></script>
+</body>
+</html>

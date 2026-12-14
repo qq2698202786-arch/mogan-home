@@ -44,8 +44,12 @@ def client():
 def clean_db():
     """每个用例前清空业务表，保证用例之间互不影响。"""
     init_db()
+    from app.services import voxel as voxel_service
+
+    voxel_service.hub.reset_runtime_for_tests()
     with get_db() as conn:
         for table in (
+            "voxel_edits",
             "mentions",
             "audit_log",
             "site_settings",

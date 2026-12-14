@@ -126,7 +126,7 @@ class Settings:
     game_scribblers_url: str = os.environ.get("MOGAN_GAME_SCRIBBLERS_URL", "")
     game_tosios_port: int = _int("MOGAN_GAME_TOSIOS_PORT", 8092)
     game_tosios_url: str = os.environ.get("MOGAN_GAME_TOSIOS_URL", "")
-    #: 麻将与斗地主共用的桌游服务（构建与部署见 deploy/tabletop/）
+    #: 麻将、斗地主与掼蛋共用的桌游服务（构建与部署见 deploy/tabletop/）
     game_tabletop_port: int = _int("MOGAN_GAME_TABLETOP_PORT", 8093)
     game_tabletop_url: str = os.environ.get("MOGAN_GAME_TABLETOP_URL", "")
     #: 在线探测打到哪台主机的服务端口（MOGAN_GAME_*_PORT）。游戏经反代暴露时

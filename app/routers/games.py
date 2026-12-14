@@ -2,7 +2,7 @@
 
 设计原则：
   · 静态单人经典游戏直接随 /games/<slug>/ 提供，零额外后端开销；
-  · 多人联机服务（麻将与斗地主 / Scribble.rs / TOSIOS / Web CS 1.6）作为宿主机/同网段独立服务挂载，
+  · 多人联机服务（麻将、斗地主与掼蛋 / Scribble.rs / TOSIOS / Web CS 1.6）作为宿主机/同网段独立服务挂载，
     接口通过极速并发 TCP 探测返回真实在线状态，未部署或待补资源包时优雅提示；
   · 仅向已登录成员开放，且支持管理台「站点设置 → 娱乐中心」实时开关。
 """
@@ -17,6 +17,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from ..config import settings
 from ..security import require_user
 from ..services import sitecfg
+from ..services.voxel import hub as voxel_hub
 
 router = APIRouter(prefix="/api/games", tags=["games"])
 
@@ -92,7 +93,32 @@ async def list_games(request: Request, _user: dict = Depends(require_user)) -> d
         _tcp_alive(tt_host, tt_port),
     )
 
+    voxel_online = voxel_hub.online_count()
     items = [
+        {
+            "id": "moganshan-voxel",
+            "featured": True,
+            "title": "莫干山地信实验室",
+            "subtitle": "Mogan Geospatial Information Lab · 多人实景漫游与协同建造",
+            "category": "multiplayer",
+            "mode_label": "多人联机 · 3D 实景体素",
+            "description": "基于莫干山地信实验室实景 3D 数据体素化的 Minecraft 风格校园世界（1 方块 = 1 米）。直接进入即可与在线成员一起逛楼、开启全园迪斯科派对或协作改造地标。",
+            "features": [
+                "多人同屏角色 & 瞬移",
+                "第一 / 第三人称切换",
+                "全园共享迪斯科派对",
+                "创意建造实时协同",
+            ],
+            "cover_day": "/games/moganshan-voxel/cover-day.jpg",
+            "cover_disco": "/games/moganshan-voxel/cover-disco.jpg",
+            "online_count": voxel_online,
+            "url": "/games/moganshan-voxel/",
+            "embeddable": True,
+            "status": "online",
+            "status_label": f"在线 · {voxel_online} 人在园区内" if voxel_online > 0 else "在线 · 实时联机",
+            "upstream": "莫干山地信实验室实景 3D + Three.js (MIT)",
+            "accent": "sky",
+        },
         {
             "id": "mahjong",
             "title": "四川麻将 · 血战到底",
@@ -120,6 +146,20 @@ async def list_games(request: Request, _user: dict = Depends(require_user)) -> d
             "status_label": "在线 · 实时联机" if tt_ok else "服务未启动",
             "upstream": "solitern/DeskPark (MIT)",
             "accent": "clay",
+        },
+        {
+            "id": "guandan",
+            "title": "掼蛋",
+            "subtitle": "两副牌 2v2 升级 · 逢人配 · 进贡接风",
+            "category": "multiplayer",
+            "mode_label": "多人棋牌 · 4 人 2v2",
+            "description": "四人组队对家配合，支持从 2 / 8 / Q 打起、逢人配与进贡还贡；建房发链接即可入座，空位由电脑补齐。",
+            "url": f"{tt_url}?game=guandan",
+            "embeddable": True,
+            "status": "online" if tt_ok else "offline",
+            "status_label": "在线 · 实时联机" if tt_ok else "服务未启动",
+            "upstream": "solitern/DeskPark (MIT)",
+            "accent": "sky",
         },
         {
             "id": "cs16",

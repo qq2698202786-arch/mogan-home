@@ -1861,7 +1861,7 @@ export async function renderGames(root, params, ctx) {
     <div class="page-head">
       <div>
         <h1>娱乐中心</h1>
-        <p>直接挂载成熟开源网页游戏：多人局域网联机（麻将 / 斗地主 / 你画我猜 / 像素枪战 / CS 1.6）与零后端经典街机。</p>
+        <p>置顶推荐莫干山地信实验室 3D 联机实景园区，下方挂载多人局域网棋牌与经典街机。</p>
       </div>
       <div class="segmented" id="games-filter" role="group" aria-label="游戏分类">
         <button type="button" data-cat="all" aria-pressed="true">全部</button>
@@ -1870,15 +1870,18 @@ export async function renderGames(root, params, ctx) {
       </div>
     </div>
     <div id="games-stage" hidden></div>
+    <div id="games-hero" hidden></div>
     <div id="games-list" class="games-grid">${skeleton(3)}</div>`;
 
   let allItems = [];
   let activeCat = "all";
   const stageBox = $("#games-stage", root);
+  const heroBox = $("#games-hero", root);
   const listBox = $("#games-list", root);
   const filterBox = $("#games-filter", root);
 
   const openStage = (game) => {
+    heroBox.hidden = true;
     listBox.hidden = true;
     filterBox.hidden = true;
     stageBox.hidden = false;
@@ -1930,10 +1933,77 @@ export async function renderGames(root, params, ctx) {
   const paintList = () => {
     const shown = activeCat === "all" ? allItems : allItems.filter((g) => g.category === activeCat);
     if (!shown.length) {
+      heroBox.hidden = true;
       listBox.innerHTML = empty("该分类下暂无可用游戏");
       return;
     }
-    listBox.innerHTML = shown
+
+    const featured = shown.find((g) => g.featured);
+    const gridItems = featured ? shown.filter((g) => g !== featured) : shown;
+
+    if (featured) {
+      heroBox.hidden = false;
+      const chips = (featured.features || [])
+        .map((f) => `<span class="game-hero__chip">${esc(f)}</span>`)
+        .join("");
+      const coverDay = featured.cover_day || "";
+      const coverDisco = featured.cover_disco || "";
+      heroBox.innerHTML = `
+        <section class="card game-hero" aria-label="置顶推荐">
+          <div class="game-hero__body">
+            <div>
+              <div class="game-hero__top">
+                <span class="tag game-hero__pin">置顶 · 实景 3D 园区</span>
+                <span class="tag">${esc(featured.mode_label)}</span>
+                <span class="game-status game-status--ok">
+                  <span class="game-live-dot"></span>
+                  ${esc(featured.status_label)}
+                </span>
+              </div>
+              <h2 class="game-hero__title">${esc(featured.title)}</h2>
+              <div class="game-hero__sub">${esc(featured.subtitle)}</div>
+              <p class="game-hero__desc">${esc(featured.description)}</p>
+              ${chips ? `<div class="game-hero__chips">${chips}</div>` : ""}
+            </div>
+            <div class="game-hero__foot">
+              <div class="game-hero__actions">
+                <button type="button" class="btn btn--primary" data-play="${esc(featured.id)}">进入实验室</button>
+                <a class="btn" href="${esc(featured.url)}" target="_blank" rel="noopener">新窗口打开 ↗</a>
+              </div>
+              <span class="game-hero__src mono">${esc(featured.upstream)}</span>
+            </div>
+          </div>
+          ${coverDay ? `
+          <div class="game-hero__media">
+            <img id="game-hero-img" src="${esc(coverDay)}" alt="${esc(featured.title)}" loading="eager" />
+            <div class="game-hero__media-bar">
+              <span class="game-hero__media-badge">1 方块 = 1 米 · 实时联机</span>
+              ${coverDisco ? `
+              <div class="game-hero__switch" role="group" aria-label="园区预览视角">
+                <button type="button" class="is-active" data-cover="${esc(coverDay)}">晴昼全景</button>
+                <button type="button" data-cover="${esc(coverDisco)}">迪斯科模式</button>
+              </div>` : ""}
+            </div>
+          </div>` : ""}
+        </section>`;
+      heroBox.querySelectorAll("[data-play]").forEach((btn) => {
+        btn.onclick = () => {
+          location.hash = `#/games/${encodeURIComponent(btn.dataset.play)}`;
+        };
+      });
+      const heroImg = $("#game-hero-img", heroBox);
+      heroBox.querySelectorAll("[data-cover]").forEach((btn) => {
+        btn.onclick = () => {
+          if (heroImg) heroImg.src = btn.dataset.cover;
+          heroBox.querySelectorAll("[data-cover]").forEach((b) => b.classList.toggle("is-active", b === btn));
+        };
+      });
+    } else {
+      heroBox.hidden = true;
+      heroBox.innerHTML = "";
+    }
+
+    listBox.innerHTML = gridItems
       .map((g) => {
         const isOnline = g.status === "online";
         const statusCls = isOnline ? "game-status--ok" : "game-status--warn";

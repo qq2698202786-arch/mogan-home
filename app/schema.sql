@@ -224,3 +224,14 @@ CREATE TABLE IF NOT EXISTS mentions (
     UNIQUE(recipient_id, source_type, source_id)
 );
 CREATE INDEX IF NOT EXISTS idx_mentions_recipient ON mentions(recipient_id, read_at, id DESC);
+
+-- ── 莫干山地信实验室 3D 体素园区协同建造记录 ───────────────────────────────
+CREATE TABLE IF NOT EXISTS voxel_edits (
+    x          INTEGER NOT NULL,
+    y          INTEGER NOT NULL,
+    z          INTEGER NOT NULL,
+    block_id   INTEGER NOT NULL,
+    updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    updated_at TEXT    NOT NULL,
+    PRIMARY KEY (x, y, z)
+);
