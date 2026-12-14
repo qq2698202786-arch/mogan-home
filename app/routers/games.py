@@ -185,10 +185,10 @@ async def list_games(request: Request, _user: dict = Depends(require_user)) -> d
         {
             "id": "moganshan-voxel",
             "title": "莫干山地信实验室",
-            "subtitle": "Mogan Geospatial Information Lab · 实景体素探索",
+            "subtitle": "Mogan Geospatial Information Lab · 实景体素探索与建造",
             "category": "solo",
             "mode_label": "实景漫游 · 3D 体素",
-            "description": "基于莫干山地信实验室实景 3D 数据体素化的 Minecraft 风格校园世界（1 方块 = 1 米），支持步行/飞行探索、晴昼/落日/星夜切换与 7 处地标瞬移。",
+            "description": "基于莫干山地信实验室实景 3D 数据体素化的 Minecraft 风格校园世界（1 方块 = 1 米），支持第一/第三人称角色切换、晴昼/落日/星夜/迪斯科模式与创意建造。",
             "url": "/games/moganshan-voxel/",
             "embeddable": True,
             "status": "online",

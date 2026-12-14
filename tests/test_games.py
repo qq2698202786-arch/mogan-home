@@ -35,6 +35,17 @@ def test_static_mounted_games_are_served(client, clean_db):
         assert "<html" in res.text.lower() or "<!doctype" in res.text.lower()
 
 
+def test_moganshan_voxel_v2_assets_and_controls(client, clean_db):
+    index = client.get("/games/moganshan-voxel/")
+    assert index.status_code == 200
+    for marker in ('id="btn-cam"', 'id="btn-build"', 'data-time="disco"', 'id="avatar-bar"', 'id="hotbar"'):
+        assert marker in index.text, marker
+    for asset in ("explorer.js", "meta.json", "world.bin.gz", "vendor/three.min.js"):
+        res = client.get(f"/games/moganshan-voxel/{asset}")
+        assert res.status_code == 200, asset
+        assert len(res.content) > 0, asset
+
+
 # ── 反代 forward_auth 校验门 /api/games/gate ─────────────────────────────
 
 
