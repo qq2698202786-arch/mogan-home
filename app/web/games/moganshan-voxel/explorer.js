@@ -1106,8 +1106,19 @@
     const discoBanner = document.getElementById('disco-banner');
     const musicBtn = document.getElementById('btn-music');
     let currentTime = 'day';
+    let mpSocket = null;
+    let mpConnected = false;
+    let isAdmin = false;
+    let selfDisplayName = '';
 
-    function setTime(mode) {
+    function sendMp(obj) {
+      if (mpSocket && mpSocket.readyState === WebSocket.OPEN) {
+        try { mpSocket.send(JSON.stringify(obj)); } catch {}
+      }
+    }
+
+    function setTime(mode, fromUser = true) {
+      const prevTime = currentTime;
       currentTime = TIMES[mode] ? mode : 'day';
       const t = TIMES[currentTime];
       scene.background = new THREE.Color(t.sky);
@@ -1139,6 +1150,10 @@
       }
       sunMesh.lookAt(W * 0.5, 20, D * 0.5);
       document.querySelectorAll('[data-time]').forEach((b) => b.classList.toggle('active', b.dataset.time === currentTime));
+      if (fromUser && mpConnected) {
+        if (currentTime === 'disco' && prevTime !== 'disco') sendMp({ type: 'disco', active: true });
+        else if (prevTime === 'disco' && currentTime !== 'disco') sendMp({ type: 'disco', active: false });
+      }
     }
 
     musicBtn.onclick = () => {
@@ -1183,7 +1198,14 @@
     // Best-effort load logged-in Mogan Home member display name for the 3P avatar nameplate
     fetch('/api/auth/me', { credentials: 'same-origin' })
       .then((r) => (r.ok ? r.json() : null))
-      .then((u) => { if (u && (u.display_name || u.username)) avatar.setOwnerName(u.display_name || u.username); })
+      .then((u) => {
+        if (u && (u.display_name || u.username)) {
+          selfDisplayName = u.display_name || u.username;
+          avatar.setOwnerName(selfDisplayName);
+          if (u.role === 'admin' || u.role === 'superadmin') isAdmin = true;
+          renderRoster();
+        }
+      })
       .catch(() => {});
 
     // Wireframe target indicator + placement ghost for Build mode
@@ -1221,21 +1243,30 @@
       chunkMap.set(key, entry);
     }
 
-    // Build Mode per-browser local edit storage (localStorage)
+    // Build Mode edit storage (syncs via /ws/voxel when online, falls back to localStorage offline)
     const STORAGE_KEY = 'mogan.voxel.edits.v2';
     const undoStack = [];
     const editMap = new Map(); // "x,y,z" -> blockId
     const buildCountEl = document.getElementById('build-count');
+    const buildSyncNoteEl = document.getElementById('build-sync-note');
+    const resetBtn = document.getElementById('btn-reset');
 
     function syncEditCounter() {
       buildCountEl.textContent = `已修改 ${editMap.size} 块`;
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify([...editMap.entries()]));
-      } catch {}
+      if (!mpConnected) {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify([...editMap.entries()]));
+        } catch {}
+      }
     }
 
-    function applyBlockChange(x, y, z, newId, recordUndo = true, rebuildNow = true) {
-      if (x < 0 || x >= W || y <= 0 || y >= H || z < 0 || z >= D) return false;
+    function updateResetAccess() {
+      resetBtn.style.display = (!mpConnected || isAdmin) ? '' : 'none';
+      buildSyncNoteEl.textContent = mpConnected ? '（全园实时同步）' : '（本地保存）';
+    }
+
+    function applyBlockChange(x, y, z, newId, recordUndo = true, rebuildNow = true, broadcastNet = false) {
+      if (x < 0 || x >= W || y <= 1 || y >= H || z < 0 || z >= D) return false;
       const idx = (y * D + z) * W + x;
       const prevId = voxels[idx];
       if (prevId === newId) return false;
@@ -1248,6 +1279,9 @@
       if (newId === originalVoxels[idx]) editMap.delete(k);
       else editMap.set(k, newId);
       syncEditCounter();
+      if (broadcastNet && mpConnected) {
+        sendMp({ type: 'block', x, y, z, blockId: newId });
+      }
       if (rebuildNow) {
         const cx = Math.floor(x / CHUNK), cz = Math.floor(z / CHUNK);
         rebuildChunk(cx, cz);
@@ -1268,6 +1302,26 @@
         bctx.fillRect(x, z, 1, 1);
       }
       return true;
+    }
+
+    function resetCampusLocal() {
+      const dirtyChunks = new Set();
+      for (const k of editMap.keys()) {
+        const [x, y, z] = k.split(',').map(Number);
+        const idx = (y * D + z) * W + x;
+        voxels[idx] = originalVoxels[idx];
+        const cx = Math.floor(x / CHUNK), cz = Math.floor(z / CHUNK);
+        for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) dirtyChunks.add(`${cx + dx},${cz + dz}`);
+      }
+      editMap.clear();
+      undoStack.length = 0;
+      syncEditCounter();
+      for (const ck of dirtyChunks) {
+        const [cx, cz] = ck.split(',').map(Number);
+        rebuildChunk(cx, cz);
+      }
+      const fresh = renderMinimapBase(voxels);
+      minimapBase.getContext('2d').drawImage(fresh, 0, 0);
     }
 
     // Restore saved local edits from browser storage
@@ -1347,31 +1401,248 @@
       avatar.setHeldBlock(HOTBAR_ITEMS[selectedSlot].id, buildMode);
     }
 
+    // ── Multiplayer Remote Peers & Online Roster (/ws/voxel) ──
+    const remotePeers = new Map(); // connId -> peer state + 3D avatar rig
+    const onlineBtn = document.getElementById('btn-online');
+    const onlineLabel = document.getElementById('online-label');
+    const rosterPanel = document.getElementById('roster-panel');
+    const rosterStatus = document.getElementById('roster-status');
+    const rosterList = document.getElementById('roster-list');
+
+    onlineBtn.onclick = () => rosterPanel.classList.toggle('show');
+
+    function upsertRemotePeer(p) {
+      let peer = remotePeers.get(p.id);
+      if (!peer) {
+        const rig = createAvatarRig(p.skin || 'lab');
+        rig.setOwnerName(p.name || '同事');
+        rig.root.position.set(p.x ?? 325, p.y ?? 6, p.z ?? 351);
+        rig.setHeldBlock(p.held || WHITE_QUARTZ, (p.held || 0) > 0);
+        scene.add(rig.root);
+        peer = {
+          id: p.id,
+          name: p.name || '同事',
+          skin: p.skin || 'lab',
+          rig,
+          x: p.x ?? 325, y: p.y ?? 6, z: p.z ?? 351,
+          tx: p.x ?? 325, ty: p.y ?? 6, tz: p.z ?? 351,
+          yaw: p.yaw ?? 0, tyaw: p.yaw ?? 0,
+          fly: !!p.fly, speed: p.speed || 0, held: p.held || 0,
+        };
+        remotePeers.set(p.id, peer);
+      } else {
+        peer.tx = p.x ?? peer.tx;
+        peer.ty = p.y ?? peer.ty;
+        peer.tz = p.z ?? peer.tz;
+        peer.tyaw = p.yaw ?? peer.tyaw;
+        peer.fly = !!p.fly;
+        peer.speed = p.speed || 0;
+        if (p.skin && p.skin !== peer.skin) {
+          peer.skin = p.skin;
+          peer.rig.applySkin(peer.skin);
+        }
+        const nextHeld = p.held || 0;
+        if (nextHeld !== peer.held) {
+          peer.held = nextHeld;
+          peer.rig.setHeldBlock(nextHeld || WHITE_QUARTZ, nextHeld > 0);
+        }
+      }
+      return peer;
+    }
+
+    function removeRemotePeer(id) {
+      const peer = remotePeers.get(id);
+      if (!peer) return null;
+      scene.remove(peer.rig.root);
+      remotePeers.delete(id);
+      return peer;
+    }
+
+    function clearRemotePeers() {
+      for (const id of [...remotePeers.keys()]) removeRemotePeer(id);
+    }
+
+    function renderRoster() {
+      const total = 1 + remotePeers.size;
+      onlineBtn.classList.toggle('offline', !mpConnected);
+      onlineLabel.textContent = mpConnected ? `在线 ${total} 人` : '单人离线';
+      rosterStatus.textContent = mpConnected ? `实时联机 · ${total} 人` : '未登录 / 单人模式';
+      rosterList.innerHTML = '';
+
+      const selfRow = document.createElement('div');
+      selfRow.className = 'roster-row';
+      const selfLabel = (AVATAR_SKINS[currentSkin] || AVATAR_SKINS.lab).label;
+      selfRow.innerHTML = `<span class="roster-meta"><span class="roster-name">${selfDisplayName || '莫干访客'}</span><span class="roster-tag">我 · ${selfLabel}</span></span>`;
+      rosterList.appendChild(selfRow);
+
+      for (const peer of remotePeers.values()) {
+        const row = document.createElement('div');
+        row.className = 'roster-row';
+        const meta = document.createElement('span');
+        meta.className = 'roster-meta';
+        const nm = document.createElement('span');
+        nm.className = 'roster-name';
+        nm.textContent = peer.name;
+        const tag = document.createElement('span');
+        tag.className = 'roster-tag';
+        tag.textContent = (AVATAR_SKINS[peer.skin] || AVATAR_SKINS.lab).label;
+        meta.append(nm, tag);
+        const tp = document.createElement('button');
+        tp.type = 'button';
+        tp.className = 'roster-tp';
+        tp.textContent = '传送';
+        tp.onclick = () => {
+          player.x = Math.max(2, Math.min(W - 2, peer.x + 2.4));
+          player.y = Math.max(2, Math.min(H + 60, peer.y + (peer.fly ? 0 : 0.4)));
+          player.z = Math.max(2, Math.min(D - 2, peer.z + 2.4));
+          player.vx = player.vy = player.vz = 0;
+          player.yaw = Math.atan2(player.x - peer.x, player.z - peer.z);
+          player.fly = peer.fly;
+          updateModePill();
+          rosterPanel.classList.remove('show');
+          showToast(`已传送到 ${peer.name} 身旁`);
+        };
+        row.append(meta, tp);
+        rosterList.appendChild(row);
+      }
+    }
+
+    let reconnectDelay = 2000;
+    function connectMultiplayer() {
+      if (location.protocol !== 'http:' && location.protocol !== 'https:') {
+        updateResetAccess();
+        renderRoster();
+        return;
+      }
+      const wsProto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const ws = new WebSocket(`${wsProto}//${location.host}/ws/voxel`);
+      mpSocket = ws;
+
+      ws.onmessage = (evt) => {
+        let msg;
+        try { msg = JSON.parse(evt.data); } catch { return; }
+
+        if (msg.type === 'hello') {
+          mpConnected = true;
+          reconnectDelay = 2000;
+          if (msg.me) {
+            selfDisplayName = msg.me.display_name || msg.me.username || selfDisplayName;
+            isAdmin = !!msg.me.is_admin;
+            avatar.setOwnerName(selfDisplayName);
+          }
+          updateResetAccess();
+          clearRemotePeers();
+          // Sync authoritative shared world edits from server
+          resetCampusLocal();
+          const dirty = new Set();
+          for (const entry of (msg.edits || [])) {
+            const [ex, ey, ez, eb] = entry;
+            if (applyBlockChange(ex, ey, ez, eb, false, false, false)) {
+              const cx = Math.floor(ex / CHUNK), cz = Math.floor(ez / CHUNK);
+              for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) dirty.add(`${cx + dx},${cz + dz}`);
+            }
+          }
+          for (const ck of dirty) {
+            const [cx, cz] = ck.split(',').map(Number);
+            rebuildChunk(cx, cz);
+          }
+          if (dirty.size > 0) {
+            const fresh = renderMinimapBase(voxels);
+            minimapBase.getContext('2d').drawImage(fresh, 0, 0);
+          }
+          for (const p of (msg.players || [])) upsertRemotePeer(p);
+          if (msg.disco && currentTime !== 'disco') {
+            setTime('disco', false);
+            showToast('🪩 园区正在举行全园迪斯科派对！');
+          }
+          renderRoster();
+          sendMp({
+            type: 'state',
+            x: player.x, y: player.y, z: player.z,
+            yaw: player.yaw, pitch: player.pitch,
+            fly: player.fly, skin: currentSkin,
+            held: buildMode ? HOTBAR_ITEMS[selectedSlot].id : 0,
+            speed: 0,
+          });
+          return;
+        }
+        if (msg.type === 'join' && msg.player) {
+          upsertRemotePeer(msg.player);
+          renderRoster();
+          showToast(`✨ ${msg.player.name} 进入了园区`);
+          return;
+        }
+        if (msg.type === 'leave' && msg.id) {
+          const left = removeRemotePeer(msg.id);
+          renderRoster();
+          if (left) showToast(`${left.name} 离开了园区`);
+          return;
+        }
+        if (msg.type === 'state' && msg.player) {
+          const existed = remotePeers.has(msg.player.id);
+          upsertRemotePeer(msg.player);
+          if (!existed) renderRoster();
+          return;
+        }
+        if (msg.type === 'swing' && msg.id) {
+          remotePeers.get(msg.id)?.rig.triggerSwing();
+          return;
+        }
+        if (msg.type === 'block') {
+          applyBlockChange(msg.x, msg.y, msg.z, msg.blockId, false, true, false);
+          return;
+        }
+        if (msg.type === 'disco') {
+          if (msg.active) {
+            setTime('disco', false);
+            showToast(`🪩 ${msg.by || '同事'} 开启了全园迪斯科派对！`);
+          } else if (currentTime === 'disco') {
+            setTime('day', false);
+            showToast(`${msg.by || '同事'} 结束了迪斯科派对`);
+          }
+          return;
+        }
+        if (msg.type === 'reset') {
+          resetCampusLocal();
+          showToast(`管理员 ${msg.by || ''} 已重置园区至原始实景`);
+          return;
+        }
+        if (msg.type === 'error' && msg.message) {
+          showToast(msg.message);
+        }
+      };
+
+      ws.onclose = (evt) => {
+        if (mpSocket === ws) mpSocket = null;
+        mpConnected = false;
+        clearRemotePeers();
+        updateResetAccess();
+        renderRoster();
+        // 4401 = not logged in, 4403 = games disabled -> stay offline without reconnect loop
+        if (evt.code === 4401 || evt.code === 4403) return;
+        setTimeout(() => {
+          reconnectDelay = Math.min(10000, reconnectDelay * 1.6);
+          connectMultiplayer();
+        }, reconnectDelay);
+      };
+      ws.onerror = () => { try { ws.close(); } catch {} };
+    }
+
     document.getElementById('btn-undo').onclick = () => {
       const last = undoStack.pop();
       if (!last) { showToast('没有可撤销的方块修改'); return; }
-      applyBlockChange(last.x, last.y, last.z, last.prevId, false, true);
+      applyBlockChange(last.x, last.y, last.z, last.prevId, false, true, true);
       showToast('已撤销上一步修改');
     };
-    document.getElementById('btn-reset').onclick = () => {
+    resetBtn.onclick = () => {
+      if (mpConnected) {
+        if (!isAdmin) { showToast('仅管理员可重置整个园区'); return; }
+        if (editMap.size === 0) { showToast('园区已是初始状态'); return; }
+        sendMp({ type: 'reset' });
+        return;
+      }
       if (editMap.size === 0) { showToast('园区已是初始状态'); return; }
-      const dirtyChunks = new Set();
-      for (const k of editMap.keys()) {
-        const [x, y, z] = k.split(',').map(Number);
-        const idx = (y * D + z) * W + x;
-        voxels[idx] = originalVoxels[idx];
-        const cx = Math.floor(x / CHUNK), cz = Math.floor(z / CHUNK);
-        for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) dirtyChunks.add(`${cx + dx},${cz + dz}`);
-      }
-      editMap.clear();
-      undoStack.length = 0;
-      syncEditCounter();
-      for (const ck of dirtyChunks) {
-        const [cx, cz] = ck.split(',').map(Number);
-        rebuildChunk(cx, cz);
-      }
-      const fresh = renderMinimapBase(voxels);
-      minimapBase.getContext('2d').drawImage(fresh, 0, 0);
+      resetCampusLocal();
       showToast('已重置莫干山地信实验室至原始实景');
     };
 
@@ -1397,12 +1668,14 @@
       lmBox.appendChild(btn);
     });
 
-    setTime(params.get('time') || 'day');
+    setTime(params.get('time') || 'day', false);
     const initViewId = params.get('view') || 'aerial';
     goLandmark(META.landmarks.find((l) => l.id === initViewId) || META.landmarks[0]);
     if (params.get('hud') === '0') document.body.classList.add('hud-hidden');
     updateCamUI();
     updateBuildUI();
+    updateResetAccess();
+    renderRoster();
 
     // Progressive chunk build (nearest first)
     const cxCount = Math.ceil(W / CHUNK), czCount = Math.ceil(D / CHUNK);
@@ -1437,6 +1710,16 @@
       const normYaw = ((player.yaw % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
       hudDir.textContent = DIRS[Math.round(normYaw / (Math.PI / 4)) % 8];
       minimapCtx.drawImage(minimapBase, 0, 0, minimapCanvas.width, minimapCanvas.height);
+      // Draw online teammates as glowing cyan dots on minimap
+      for (const peer of remotePeers.values()) {
+        const rx = (peer.x / W) * minimapCanvas.width, rz = (peer.z / D) * minimapCanvas.height;
+        minimapCtx.fillStyle = '#33ccff';
+        minimapCtx.strokeStyle = '#ffffff';
+        minimapCtx.lineWidth = 1.2;
+        minimapCtx.beginPath();
+        minimapCtx.arc(rx, rz, 3.2, 0, Math.PI * 2);
+        minimapCtx.fill(); minimapCtx.stroke();
+      }
       const px = (player.x / W) * minimapCanvas.width, pz = (player.z / D) * minimapCanvas.height;
       minimapCtx.save();
       minimapCtx.translate(px, pz);
@@ -1513,13 +1796,16 @@
       if (!buildMode || !currentHit) return;
       const [x, y, z] = currentHit.hit;
       if (y <= 1) { showToast('不能破坏基岩层'); return; }
-      if (applyBlockChange(x, y, z, AIR, true, true)) avatar.triggerSwing();
+      if (applyBlockChange(x, y, z, AIR, true, true, true)) {
+        avatar.triggerSwing();
+        if (mpConnected) sendMp({ type: 'swing' });
+      }
     }
 
     function doPlace() {
       if (!buildMode || !currentHit) return;
       const [x, y, z] = currentHit.place;
-      if (x < 0 || x >= W || y <= 0 || y >= H || z < 0 || z >= D) return;
+      if (x < 0 || x >= W || y <= 1 || y >= H || z < 0 || z >= D) return;
       // Avoid placing block inside the player's body
       const overlapsPlayer =
         x + 1 > player.x - RAD && x < player.x + RAD &&
@@ -1527,7 +1813,10 @@
         y + 1 > player.y && y < player.y + PH;
       if (overlapsPlayer) { showToast('不能在角色身体位置放置方块'); return; }
       const blockId = HOTBAR_ITEMS[selectedSlot].id;
-      if (applyBlockChange(x, y, z, blockId, true, true)) avatar.triggerSwing();
+      if (applyBlockChange(x, y, z, blockId, true, true, true)) {
+        avatar.triggerSwing();
+        if (mpConnected) sendMp({ type: 'swing' });
+      }
     }
 
     touchBreakBtn.onclick = () => { updateBuildTarget(); doBreak(); };
@@ -1713,8 +2002,9 @@
       return dt > 0 ? Math.hypot(player.x - prevX, player.z - prevZ) / dt : 0;
     }
 
-    // Hide loader & force crisp initial frame
+    // Hide loader, start multiplayer sync, & force crisp initial frame
     loader.classList.add('done');
+    connectMultiplayer();
     updateCameraPose();
     avatar.update(0.016, 1.2, 0, player.fly, currentTime === 'disco', player.yaw);
     if (currentTime === 'disco') { discoRig.update(0.016, 1.2); rooftopSigns.pulseDisco(1.2); }
@@ -1722,7 +2012,8 @@
     drawHudAndMinimap();
     renderer.render(scene, camera);
 
-    let prev = performance.now(), frames = 0, fpsAcc = 0, hudAcc = 0;
+    let prev = performance.now(), frames = 0, fpsAcc = 0, hudAcc = 0, netAcc = 0;
+    let lastNetSig = '';
     function frame(now) {
       requestAnimationFrame(frame);
       const dt = Math.min(0.05, (now - prev) / 1000);
@@ -1738,6 +2029,36 @@
         discoRig.update(dt, tSec);
         rooftopSigns.pulseDisco(tSec);
         cloudMat.color.setHSL((tSec * 0.14) % 1, 0.85, 0.64);
+      }
+
+      // Smoothly interpolate & animate all online teammates
+      const lerpAlpha = Math.min(1, dt * 12);
+      for (const peer of remotePeers.values()) {
+        peer.x += (peer.tx - peer.x) * lerpAlpha;
+        peer.y += (peer.ty - peer.y) * lerpAlpha;
+        peer.z += (peer.tz - peer.z) * lerpAlpha;
+        let dyaw = ((peer.tyaw - peer.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+        peer.yaw += dyaw * lerpAlpha;
+        peer.rig.root.position.set(peer.x, peer.y, peer.z);
+        peer.rig.update(dt, tSec, peer.speed, peer.fly, currentTime === 'disco', peer.yaw);
+      }
+
+      // Broadcast own pose at ~15 Hz when changed (or heartbeat every 3s)
+      netAcc += dt;
+      if (mpConnected && netAcc >= 0.066) {
+        const heldId = buildMode ? HOTBAR_ITEMS[selectedSlot].id : 0;
+        const sig = `${player.x.toFixed(2)},${player.y.toFixed(2)},${player.z.toFixed(2)},${player.yaw.toFixed(2)},${player.fly ? 1 : 0},${currentSkin},${heldId}`;
+        if (sig !== lastNetSig || netAcc >= 3.0) {
+          lastNetSig = sig;
+          netAcc = 0;
+          sendMp({
+            type: 'state',
+            x: player.x, y: player.y, z: player.z,
+            yaw: player.yaw, pitch: player.pitch,
+            fly: player.fly, skin: currentSkin,
+            held: heldId, speed: horizSpeed,
+          });
+        }
       }
 
       updateCameraPose();

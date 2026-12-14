@@ -73,6 +73,43 @@
     .pill--walk { background: rgba(114, 214, 114, .24); color: #a7f4a7; border-color: rgba(159,240,159,.42); }
     .pill--3p   { background: rgba(186, 122, 255, .28); color: #e2c4ff; border-color: rgba(212,172,255,.52); }
     .pill--build { background: rgba(255, 168, 64, .28); color: #ffd28c; border-color: rgba(255,198,108,.55); }
+    .pill--online {
+      display: inline-flex; align-items: center; gap: 5px;
+      background: rgba(63, 240, 184, .18); color: #8af7d2; border-color: rgba(63, 240, 184, .44);
+    }
+    .pill--online.offline {
+      background: rgba(255, 255, 255, .08); color: rgba(220, 234, 248, .72); border-color: rgba(255, 255, 255, .18);
+    }
+    .online-dot {
+      width: 6px; height: 6px; border-radius: 50%; background: #3ff0b8; display: inline-block;
+    }
+    .pill--online.offline .online-dot { background: #8c9aab; }
+
+    .roster-panel {
+      display: none; flex-direction: column; gap: 5px; padding: 8px 10px;
+      min-width: 220px; max-height: 220px; overflow-y: auto;
+    }
+    .roster-panel.show { display: flex; }
+    .roster-head {
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: 11px; color: rgba(220, 236, 250, .74); padding-bottom: 4px;
+      border-bottom: 1px solid rgba(255, 255, 255, .12);
+    }
+    .roster-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      font-size: 12px; color: #eef5fc;
+    }
+    .roster-meta { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .roster-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 128px; }
+    .roster-tag {
+      font-size: 10px; padding: 1px 5px; border-radius: 5px;
+      background: rgba(255,255,255,.1); color: rgba(225,240,255,.8); white-space: nowrap;
+    }
+    .roster-tp {
+      padding: 2px 7px; border-radius: 6px; font-size: 11px; cursor: pointer;
+      border: 1px solid rgba(92, 184, 255, .45); background: rgba(92, 184, 255, .2); color: #cfeaff;
+    }
+    .roster-tp:hover { background: rgba(92, 184, 255, .36); }
 
     .avatar-bar {
       display: none; align-items: center; gap: 5px; padding: 6px 9px; flex-wrap: wrap;
@@ -287,6 +324,9 @@
       <button class="pill pill--fly" id="btn-mode" title="按 F 或双击空格切换步行/飞行">飞行中</button>
       <button class="pill" id="btn-cam" title="按 V 切换第一人称 / 第三人称角色视角">第一人称</button>
       <button class="pill" id="btn-build" title="按 B 切换探索模式 / 创意建造模式">探索模式</button>
+      <button class="pill pill--online offline" id="btn-online" title="查看园区在线成员并瞬移到队友身旁">
+        <span class="online-dot"></span><span id="online-label">连接中…</span>
+      </button>
       <span id="hud-coords">X 0 · Y 0 · Z 0</span>
       <span id="hud-dir">N</span>
       <span id="hud-fps">-- FPS</span>
@@ -297,6 +337,13 @@
       <button class="av-btn" data-avatar="geo">测绘工程师</button>
       <button class="av-btn" data-avatar="hacker">极客卫衣</button>
       <button class="av-btn" data-avatar="disco">迪斯科达人</button>
+    </div>
+    <div class="glass roster-panel" id="roster-panel">
+      <div class="roster-head">
+        <span>园区在线成员</span>
+        <span id="roster-status">离线单人</span>
+      </div>
+      <div id="roster-list"></div>
     </div>
   </div>
 
@@ -332,7 +379,7 @@
       <div class="glass build-meta">
         <span class="build-hint">建造模式：左键拆方块 · 右键放方块 · 滚轮/1-9 选材</span>
         <span class="count" id="build-count">已修改 0 块</span>
-        <span class="sim-note">（保存在当前浏览器）</span>
+        <span class="sim-note" id="build-sync-note">（本地保存）</span>
         <button class="btn" id="btn-undo">撤销</button>
         <button class="btn" id="btn-reset">重置园区</button>
       </div>
