@@ -39,12 +39,10 @@
 
       <nav class="nav" id="nav" aria-label="主导航">
         <a href="#/" data-route="home">首页<small>Home</small></a>
-        <a href="#/wall" data-route="wall">留言墙<small>Clouds</small></a>
-        <a href="#/forum" data-route="forum">论坛<small>Forum</small></a>
+        <a href="#/feed" data-route="feed">动态<small>Feed</small></a>
         <a href="#/chat" data-route="chat">聊天室<small>Live</small></a>
         <a href="#/games" data-route="games" id="nav-games" hidden>娱乐<small>Arcade</small></a>
         <a href="#/broadcast" data-route="broadcast">广播<small>News</small></a>
-        <a href="#/about" data-route="about">关于<small>Team</small></a>
         <a href="#/admin" data-route="admin" id="nav-admin" hidden>管理<small>Admin</small></a>
       </nav>
 
@@ -103,6 +101,27 @@
       <span id="footer-links" style="display:contents"></span>
       <span style="margin-left:auto" class="mono" id="version">v1.2</span>
     </footer>
+  </div>
+
+  <nav class="mob-tabbar" id="mob-tabbar" aria-label="移动端主导航">
+    <a href="#/" data-mob-route="home"><span class="mob-tabbar__ico" aria-hidden="true">🌍</span><span>首页</span></a>
+    <a href="#/feed" data-mob-route="feed"><span class="mob-tabbar__ico" aria-hidden="true">✦</span><span>动态</span></a>
+    <a href="#/chat" data-mob-route="chat"><span class="mob-tabbar__ico" aria-hidden="true">💬</span><span>聊天</span></a>
+    <a href="#/games" data-mob-route="games" id="mob-nav-games"><span class="mob-tabbar__ico" aria-hidden="true">🎮</span><span>娱乐</span></a>
+    <button type="button" id="mob-more-btn" data-mob-route="more" aria-haspopup="dialog" aria-expanded="false">
+      <span class="mob-tabbar__ico" aria-hidden="true">⋯</span><span>更多</span>
+    </button>
+  </nav>
+
+  <div class="mob-sheet-backdrop" id="mob-more-sheet" hidden>
+    <div class="mob-sheet" role="dialog" aria-modal="true" aria-label="更多菜单">
+      <div class="mob-sheet__handle" aria-hidden="true"></div>
+      <div class="mob-sheet__head">
+        <strong>更多与设置</strong>
+        <button type="button" class="btn btn--ghost btn--sm" id="mob-more-close">关闭</button>
+      </div>
+      <div class="mob-sheet__body" id="mob-more-body"></div>
+    </div>
   </div>
 
   <div class="toast-host" id="toasts" aria-live="polite" aria-atomic="true"></div>

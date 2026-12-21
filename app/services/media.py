@@ -8,7 +8,10 @@
 
 from __future__ import annotations
 
+import json
 import secrets
+import shutil
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -150,3 +153,123 @@ def resolve_media(filename: str) -> Path:
 
 def mime_for(filename: str) -> str:
     return MIME_BY_EXT.get(Path(filename).suffix.lstrip(".").lower(), "application/octet-stream")
+
+
+def probe_media(path: Path) -> tuple[int | None, int | None, float | None]:
+    """用 ffprobe 读取宽高与时长；ffprobe 不存在或测试假字节流时静默返回 None。"""
+    ffprobe = shutil.which("ffprobe")
+    if not ffprobe or not path.is_file():
+        return None, None, None
+    try:
+        out = subprocess.check_output(
+            [
+                ffprobe,
+                "-v",
+                "error",
+                "-select_streams",
+                "v:0",
+                "-show_entries",
+                "stream=width,height:stream_side_data=rotation",
+                "-show_entries",
+                "format=duration",
+                "-of",
+                "json",
+                str(path),
+            ],
+            text=True,
+            timeout=10,
+            stderr=subprocess.DEVNULL,
+        )
+        info = json.loads(out)
+        streams = info.get("streams") or []
+        s = streams[0] if streams else {}
+        w = int(s["width"]) if s.get("width") else None
+        h = int(s["height"]) if s.get("height") else None
+        for sd in s.get("side_data_list") or []:
+            if "rotation" in sd and abs(int(sd["rotation"])) in (90, 270) and w and h:
+                w, h = h, w
+        raw_dur = (info.get("format") or {}).get("duration")
+        dur = round(float(raw_dur), 2) if raw_dur else None
+        return w, h, dur
+    except Exception:
+        return None, None, None
+
+
+def generate_thumbnail(filename: str, kind: str, *, max_width: int = 720) -> str | None:
+    """为图片或视频生成轻量 JPEG 缩略图/封面图，落盘于 data/media/，失败时返回 None。"""
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg or kind not in {"image", "video"}:
+        return None
+    src = settings.media_dir / Path(filename).name
+    if not src.is_file():
+        return None
+    thumb_name = f"th_{secrets.token_urlsafe(12)}.jpg"
+    dst = settings.media_dir / thumb_name
+    try:
+        cmd = [ffmpeg, "-y", "-v", "error"]
+        if kind == "video":
+            cmd += ["-ss", "2"]
+        cmd += [
+            "-i",
+            str(src),
+            "-frames:v",
+            "1",
+            "-vf",
+            f"scale='min({max_width},iw)':-2",
+            "-q:v",
+            "5",
+            str(dst),
+        ]
+        subprocess.run(cmd, check=True, timeout=20, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if dst.is_file() and dst.stat().st_size > 0:
+            return thumb_name
+    except Exception:
+        # 视频不足 2 秒时回退到第 0 秒再试一次
+        if kind == "video":
+            try:
+                subprocess.run(
+                    [
+                        ffmpeg,
+                        "-y",
+                        "-v",
+                        "error",
+                        "-i",
+                        str(src),
+                        "-frames:v",
+                        "1",
+                        "-vf",
+                        f"scale='min({max_width},iw)':-2",
+                        "-q:v",
+                        "5",
+                        str(dst),
+                    ],
+                    check=True,
+                    timeout=20,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                if dst.is_file() and dst.stat().st_size > 0:
+                    return thumb_name
+            except Exception:
+                pass
+    if dst.is_file():
+        dst.unlink(missing_ok=True)
+    return None
+
+
+def ingest_local_file(src_path: Path) -> SavedMedia:
+    """把本机已有照片或视频安全拷入 data/media/（用于批量导入活动影像）。"""
+    ext = src_path.suffix.lstrip(".").lower()
+    if ext == "jpeg":
+        ext = "jpg"
+    mime = MIME_BY_EXT.get(ext)
+    if not mime or ext not in {"jpg", "png", "webp", "gif", "mp4", "webm", "mov"}:
+        raise ValueError(f"不支持的媒体格式：{src_path.name}")
+    payload = src_path.read_bytes()
+    if not payload or not _sniff_ok(payload[:64], ext):
+        raise ValueError(f"文件头校验未通过：{src_path.name}")
+    name = f"{secrets.token_urlsafe(16)}.{ext}"
+    dst = settings.media_dir / name
+    dst.write_bytes(payload)
+    kind = "video" if ext in {"mp4", "webm", "mov"} else "image"
+    return SavedMedia(filename=name, mime=mime, bytes=len(payload), kind=kind)

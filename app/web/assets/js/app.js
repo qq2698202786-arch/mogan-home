@@ -117,7 +117,7 @@ function initTheme() {
 }
 
 // ── 页面外壳：品牌、导航、页脚（内容来自管理台） ─────────────────────────
-const NAV_ROUTES = ["home", "wall", "forum", "chat", "broadcast", "about"];
+const NAV_ROUTES = ["home", "feed", "chat", "broadcast"];
 
 const baseTitle = () => `${c("site.name", "莫干地球之家")} · ${c("site.name_en", "Mogan Earth Home")}`;
 
@@ -172,16 +172,18 @@ function paintMentions() {
 
 async function syncGamesNav() {
   const link = document.getElementById("nav-games");
-  if (!link) return;
+  const mobLink = document.getElementById("mob-nav-games");
   if (!state.user) {
-    link.hidden = true;
+    if (link) link.hidden = true;
+    if (mobLink) mobLink.classList.add("is-locked");
     return;
   }
   try {
     const res = await api.games();
-    link.hidden = !res?.enabled;
+    if (link) link.hidden = !res?.enabled;
+    if (mobLink) mobLink.classList.toggle("is-locked", !res?.enabled);
   } catch {
-    link.hidden = true;
+    if (link) link.hidden = true;
   }
 }
 
@@ -376,19 +378,38 @@ function openAuth(mode = "login") {
 }
 
 // ── 路由 ────────────────────────────────────────────────────────────────
+async function redirectRoute(targetHash) {
+  location.replace(targetHash);
+}
+
+async function resolveLegacyThread(root, params) {
+  try {
+    const res = await api.postByThread(params.id);
+    if (res?.post_id) {
+      location.replace(`#/feed/p/${res.post_id}`);
+      return;
+    }
+  } catch {
+    /* 若历史主题未同步，回退到旧渲染 */
+  }
+  return views.renderThread(root, params, { user: state.user, openAuth });
+}
+
 const ROUTES = [
   { re: /^\/?$/, view: views.renderHome, nav: "home" },
   { re: /^\/updates\/([^/]+)$/, view: views.renderUpdate, nav: "home", keys: ["slug"] },
-  { re: /^\/wall$/, view: views.renderWall, nav: "wall" },
-  { re: /^\/forum$/, view: views.renderForum, nav: "forum" },
-  { re: /^\/forum\/c\/([^/]+)$/, view: views.renderCategory, nav: "forum", keys: ["slug"] },
-  { re: /^\/forum\/t\/(\d+)$/, view: views.renderThread, nav: "forum", keys: ["id"] },
+  { re: /^\/feed$/, view: views.renderFeed, nav: "feed" },
+  { re: /^\/feed\/p\/(\d+)$/, view: views.renderPost, nav: "feed", keys: ["id"] },
+  { re: /^\/wall$/, view: () => redirectRoute("#/feed?tab=short"), nav: "feed" },
+  { re: /^\/forum$/, view: () => redirectRoute("#/feed?tab=article"), nav: "feed" },
+  { re: /^\/forum\/c\/([^/]+)$/, view: (_r, p) => redirectRoute(`#/feed?category=${encodeURIComponent(p.slug)}`), nav: "feed", keys: ["slug"] },
+  { re: /^\/forum\/t\/(\d+)$/, view: resolveLegacyThread, nav: "feed", keys: ["id"] },
   { re: /^\/chat$/, view: views.renderChat, nav: "chat" },
   { re: /^\/games$/, view: views.renderGames, nav: "games" },
   // 正在玩的游戏有自己的地址：浏览器 / 手势「返回」回到大厅，而不是直接离开娱乐页
   { re: /^\/games\/([^/]+)$/, view: views.renderGames, nav: "games", keys: ["id"] },
   { re: /^\/broadcast$/, view: views.renderBroadcast, nav: "broadcast" },
-  { re: /^\/about$/, view: views.renderAbout, nav: "about" },
+  { re: /^\/about$/, view: () => redirectRoute("#/?focus=gallery"), nav: "home" },
   { re: /^\/admin$/, view: renderAdmin, nav: "admin" },
 ];
 
@@ -402,6 +423,123 @@ function paintNav(name) {
   document.querySelectorAll("#nav a").forEach((a) => {
     if (a.dataset.route === name) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
+  });
+  const mobKey = name === "broadcast" || name === "admin" ? "more" : name;
+  document.querySelectorAll("#mob-tabbar [data-mob-route]").forEach((el) => {
+    if (el.dataset.mobRoute === mobKey) el.setAttribute("aria-current", "page");
+    else el.removeAttribute("aria-current");
+  });
+}
+
+// ── 移动端「更多」底部抽屉 ───────────────────────────────────────────────
+function closeMobMore() {
+  const sheet = document.getElementById("mob-more-sheet");
+  const btn = document.getElementById("mob-more-btn");
+  if (sheet) sheet.hidden = true;
+  if (btn) btn.setAttribute("aria-expanded", "false");
+}
+
+function openMobMore() {
+  const sheet = document.getElementById("mob-more-sheet");
+  const body = document.getElementById("mob-more-body");
+  const btn = document.getElementById("mob-more-btn");
+  if (!sheet || !body) return;
+
+  const curSkin = (() => {
+    try { return localStorage.getItem(SKIN_KEY) || "dark"; } catch { return "dark"; }
+  })();
+  const u = state.user;
+  const skins = [
+    ["dark", "简约黑", "#000000", "#2ee0ff"],
+    ["business", "商务蓝", "#041224", "#3d93ff"],
+    ["deepspace", "深空黑", "#050a14", "#38bdf8"],
+    ["light", "简约白", "#f3f6f7", "#166078"],
+  ];
+
+  body.innerHTML = `
+    <div class="mob-sheet__group">
+      ${
+        u
+          ? `<button type="button" class="mob-sheet__item" id="mob-open-profile">
+               ${avatar(u.display_name, u.avatar_hue, 32, u.avatar_url)}
+               <span class="mob-sheet__txt"><strong>${esc(u.display_name)}</strong><small>@${esc(u.username)} · 个人资料与口令</small></span>
+               <span class="muted">→</span>
+             </button>`
+          : `<button type="button" class="mob-sheet__item" id="mob-open-login">
+               <span class="mob-sheet__ico">👤</span>
+               <span class="mob-sheet__txt"><strong>登录 / 注册</strong><small>用莫干地球门户账号登录</small></span>
+               <span class="muted">→</span>
+             </button>`
+      }
+      <a class="mob-sheet__item" href="#/broadcast" id="mob-go-broadcast">
+        <span class="mob-sheet__ico">📢</span>
+        <span class="mob-sheet__txt"><strong>广播通知</strong><small>团队公告与订阅渠道</small></span>
+        <span class="muted">→</span>
+      </a>
+      <a class="mob-sheet__item" href="#/?focus=gallery" id="mob-go-gallery">
+        <span class="mob-sheet__ico">🔥</span>
+        <span class="mob-sheet__txt"><strong>攻坚营影像墙</strong><small>时空智能攻坚营与团队相册</small></span>
+        <span class="muted">→</span>
+      </a>
+      ${
+        can(u, "console")
+          ? `<a class="mob-sheet__item" href="#/admin" id="mob-go-admin">
+               <span class="mob-sheet__ico">⚙</span>
+               <span class="mob-sheet__txt"><strong>管理台</strong><small>影像墙、动态、成员与站点设置</small></span>
+               <span class="muted">→</span>
+             </a>`
+          : ""
+      }
+    </div>
+    <div class="mob-sheet__label">皮肤主题</div>
+    <div class="mob-skin-grid">
+      ${skins
+        .map(
+          ([k, label, bg, accent]) => `
+        <button type="button" class="mob-skin-btn${curSkin === k ? " is-active" : ""}" data-mob-skin="${k}">
+          <span class="skin-sw" style="background:${bg}"><b style="background:${accent}"></b></span>
+          <span>${label}</span>
+        </button>`,
+        )
+        .join("")}
+    </div>`;
+
+  body.querySelector("#mob-open-profile")?.addEventListener("click", () => {
+    closeMobMore();
+    document.getElementById("user-menu")?.click();
+  });
+  body.querySelector("#mob-open-login")?.addEventListener("click", () => {
+    closeMobMore();
+    openAuth("login");
+  });
+  body.querySelectorAll("a.mob-sheet__item").forEach((a) => {
+    a.addEventListener("click", () => closeMobMore());
+  });
+  body.querySelectorAll("[data-mob-skin]").forEach((b) => {
+    b.addEventListener("click", () => {
+      applySkin(b.dataset.mobSkin);
+      body.querySelectorAll("[data-mob-skin]").forEach((x) =>
+        x.classList.toggle("is-active", x.dataset.mobSkin === b.dataset.mobSkin),
+      );
+    });
+  });
+
+  sheet.hidden = false;
+  if (btn) btn.setAttribute("aria-expanded", "true");
+}
+
+function initMobNav() {
+  document.getElementById("mob-more-btn")?.addEventListener("click", () => {
+    const sheet = document.getElementById("mob-more-sheet");
+    if (sheet?.hidden) openMobMore();
+    else closeMobMore();
+  });
+  document.getElementById("mob-more-close")?.addEventListener("click", closeMobMore);
+  document.getElementById("mob-more-sheet")?.addEventListener("click", (evt) => {
+    if (evt.target.id === "mob-more-sheet") closeMobMore();
+  });
+  document.addEventListener("keydown", (evt) => {
+    if (evt.key === "Escape") closeMobMore();
   });
 }
 
@@ -499,7 +637,7 @@ function startEvents() {
     state.eventSource.close();
     state.eventSource = null;
   }
-  const kinds = ["broadcast", "update.published", "wall.post", "wall.like", "wall.remove", "site.content", "mention"];
+  const kinds = ["broadcast", "update.published", "wall.post", "wall.like", "wall.remove", "post.created", "site.content", "mention"];
   state.eventSource = subscribeEvents(kinds, (kind, payload) => {
     if (kind === "broadcast") {
       showBanner(payload);
@@ -545,6 +683,7 @@ function showBanner(payload) {
 // ── 启动 ────────────────────────────────────────────────────────────────
 async function boot() {
   initTheme();
+  initMobNav();
   try {
     await loadContent();
   } catch { /* 与页面同源，失败极少见；此时文案为空但功能照常可用 */ }

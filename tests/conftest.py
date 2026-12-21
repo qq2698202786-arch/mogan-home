@@ -49,6 +49,12 @@ def clean_db():
     voxel_service.hub.reset_runtime_for_tests()
     with get_db() as conn:
         for table in (
+            "gallery_items",
+            "gallery_sections",
+            "post_likes",
+            "post_replies",
+            "post_media",
+            "posts",
             "voxel_edits",
             "mentions",
             "audit_log",

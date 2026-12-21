@@ -235,3 +235,91 @@ CREATE TABLE IF NOT EXISTS voxel_edits (
     updated_at TEXT    NOT NULL,
     PRIMARY KEY (x, y, z)
 );
+
+-- ── 统一动态广场（合并原留言墙短动态 + 原论坛长文讨论）────────────────────
+CREATE TABLE IF NOT EXISTS posts (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind          TEXT    NOT NULL DEFAULT 'short',     -- short | article
+    author_id     INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    guest_name    TEXT,
+    category_id   INTEGER REFERENCES forum_categories(id) ON DELETE SET NULL,
+    title         TEXT,
+    body          TEXT    NOT NULL DEFAULT '',
+    mood          TEXT,
+    pinned        INTEGER NOT NULL DEFAULT 0,
+    locked        INTEGER NOT NULL DEFAULT 0,
+    status        TEXT    NOT NULL DEFAULT 'approved',  -- approved | pending | hidden
+    views         INTEGER NOT NULL DEFAULT 0,
+    likes         INTEGER NOT NULL DEFAULT 0,
+    reply_count   INTEGER NOT NULL DEFAULT 0,
+    last_reply_at TEXT,
+    legacy_source TEXT    UNIQUE,                       -- wall:<id> | thread:<id>
+    created_at    TEXT    NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_posts_feed ON posts(status, pinned DESC, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_posts_cat ON posts(category_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS post_media (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    post_id       INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+    kind          TEXT    NOT NULL,                     -- image | audio | video
+    media_path    TEXT    NOT NULL,
+    thumb_path    TEXT,
+    media_mime    TEXT,
+    media_bytes   INTEGER,
+    media_seconds REAL,
+    sort          INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_post_media_post ON post_media(post_id, sort, id);
+
+CREATE TABLE IF NOT EXISTS post_replies (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    post_id       INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+    author_id     INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    body          TEXT    NOT NULL,
+    legacy_source TEXT    UNIQUE,                       -- reply:<id>
+    created_at    TEXT    NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_post_replies_post ON post_replies(post_id, id ASC);
+
+CREATE TABLE IF NOT EXISTS post_likes (
+    post_id    INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TEXT    NOT NULL,
+    PRIMARY KEY (post_id, user_id)
+);
+
+-- ── 首页专题影像墙（板块 + 照片/视频条目）─────────────────────────────────
+CREATE TABLE IF NOT EXISTS gallery_sections (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    slug        TEXT    NOT NULL UNIQUE,
+    title       TEXT    NOT NULL,
+    icon        TEXT    NOT NULL DEFAULT '',
+    badge       TEXT    NOT NULL DEFAULT '',
+    description TEXT    NOT NULL DEFAULT '',
+    featured    INTEGER NOT NULL DEFAULT 0,
+    sort        INTEGER NOT NULL DEFAULT 0,
+    created_at  TEXT    NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS gallery_items (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    section_id  INTEGER NOT NULL REFERENCES gallery_sections(id) ON DELETE CASCADE,
+    kind        TEXT    NOT NULL DEFAULT 'image',       -- image | video
+    title       TEXT    NOT NULL DEFAULT '',
+    caption     TEXT    NOT NULL DEFAULT '',
+    taken_date  TEXT    NOT NULL DEFAULT '',
+    media_path  TEXT    NOT NULL,
+    thumb_path  TEXT,
+    media_mime  TEXT,
+    media_bytes INTEGER,
+    width       INTEGER,
+    height      INTEGER,
+    duration    REAL,
+    pinned      INTEGER NOT NULL DEFAULT 0,             -- 0=album | 1=highlight | 2=hero spotlight
+    sort        INTEGER NOT NULL DEFAULT 0,
+    source_key  TEXT    UNIQUE,
+    created_by  INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at  TEXT    NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_gallery_items_sec ON gallery_items(section_id, pinned DESC, sort ASC, id DESC);

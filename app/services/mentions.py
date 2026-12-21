@@ -28,6 +28,8 @@ SOURCE_LABELS: dict[str, str] = {
     "thread": "论坛主题",
     "reply": "论坛回复",
     "wall": "留言墙",
+    "post": "动态广场",
+    "post_reply": "动态回复",
 }
 
 
