@@ -179,6 +179,80 @@ def test_gallery_sections_batch_upload_pin_and_delete(client, clean_db, as_user)
     assert client.delete(f"/api/gallery/sections/{sec_id}").status_code == 204
 
 
+def test_gallery_batch_move_and_batch_delete(client, clean_db, as_user):
+    from app.config import settings
+
+    # 权限校验：匿名 401，普通成员 403
+    assert client.post("/api/gallery/items/batch-delete", json={"ids": [1]}).status_code == 401
+    assert client.post("/api/gallery/items/batch-move", json={"ids": [1], "section_id": 1}).status_code == 401
+    as_user("m1", role="member")
+    assert client.post("/api/gallery/items/batch-delete", json={"ids": [1]}).status_code == 403
+    assert client.post("/api/gallery/items/batch-move", json={"ids": [1], "section_id": 1}).status_code == 403
+
+    as_user("admin2", role="admin")
+    secs = client.get("/api/gallery").json()["sections"]
+    sec_a = next(s for s in secs if s["slug"] == "gongjianying")
+    sec_b = next(s for s in secs if s["slug"] == "mogan")
+
+    # 目标专题先放一张主图
+    up_b = client.post(
+        f"/api/gallery/sections/{sec_b['id']}/upload",
+        data={"pinned": "2"},
+        files=[("files", ("b_hero.png", io.BytesIO(_png_bytes()), "image/png"))],
+    )
+    assert up_b.status_code == 201
+    b_hero_id = up_b.json()["items"][0]["id"]
+
+    # 源专题放 3 张（含 1 张主图）
+    up_a = client.post(
+        f"/api/gallery/sections/{sec_a['id']}/upload",
+        data={"pinned": "2"},
+        files=[
+            ("files", ("a1.png", io.BytesIO(_png_bytes()), "image/png")),
+            ("files", ("a2.png", io.BytesIO(_png_bytes()), "image/png")),
+            ("files", ("a3.png", io.BytesIO(_png_bytes()), "image/png")),
+        ],
+    )
+    assert up_a.status_code == 201
+    items_a = up_a.json()["items"]
+    assert len(items_a) == 3
+
+    # 批量移动前 2 张到 sec_b：源主图自动降为 pinned=1，不覆盖 sec_b 原主图
+    mv = client.post(
+        "/api/gallery/items/batch-move",
+        json={"ids": [items_a[0]["id"], items_a[1]["id"]], "section_id": sec_b["id"]},
+    )
+    assert mv.status_code == 200, mv.text
+    assert mv.json()["moved"] == 2
+
+    sec_b_items = client.get(f"/api/gallery/sections/{sec_b['slug']}/items").json()["items"]
+    assert len(sec_b_items) == 3
+    b_pins = {it["id"]: it["pinned"] for it in sec_b_items}
+    assert b_pins[b_hero_id] == 2
+    assert b_pins[items_a[0]["id"]] == 1
+
+    # 批量删除刚移过去的两张，确认数据库与磁盘文件一并清理
+    media_files = [
+        items_a[0]["media_url"].removeprefix("/media/"),
+        items_a[1]["media_url"].removeprefix("/media/"),
+    ]
+    for fn in media_files:
+        assert (settings.media_dir / fn).is_file()
+
+    dl = client.post(
+        "/api/gallery/items/batch-delete",
+        json={"ids": [items_a[0]["id"], items_a[1]["id"], 999999]},
+    )
+    assert dl.status_code == 200, dl.text
+    assert dl.json()["deleted"] == 2
+    for fn in media_files:
+        assert not (settings.media_dir / fn).exists()
+
+    # sec_b 只剩原主图，sec_a 还剩第 3 张
+    assert client.get(f"/api/gallery/sections/{sec_b['slug']}/items").json()["total"] == 1
+    assert client.get(f"/api/gallery/sections/{sec_a['slug']}/items").json()["total"] == 1
+
+
 def test_bearer_token_auth_and_webview_handoff_for_miniprogram(client, clean_db, make_user):
     make_user("mpuser", password="password123", role="member", display_name="小程序成员")
     res = client.post("/api/auth/token", json={"username": "mpuser", "password": "password123"})

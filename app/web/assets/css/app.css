@@ -4692,6 +4692,41 @@ a.admin-table__title:hover { color: var(--sky); }
 
 /* Admin Gallery CMS */
 .adm-gal-secs { display: flex; gap: 7px; flex-wrap: wrap; }
+.adm-gal-batch {
+  position: sticky;
+  top: 66px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  backdrop-filter: blur(10px);
+}
+.adm-gal-batch__left,
+.adm-gal-batch__right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.adm-gal-batch__count {
+  font-size: 12.5px;
+  font-weight: 700;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: var(--surface-2, rgba(255, 255, 255, 0.06));
+  color: var(--muted);
+}
+.adm-gal-batch__count.is-active {
+  background: rgba(56, 189, 248, 0.16);
+  color: var(--sky);
+}
 .adm-gal-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
@@ -4704,17 +4739,49 @@ a.admin-table__title:hover { color: var(--sky); }
   background: var(--surface);
   display: flex;
   flex-direction: column;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.adm-gal-card.is-selected {
+  border-color: var(--sky);
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.3);
 }
 .adm-gal-thumb {
   position: relative;
   aspect-ratio: 4 / 3;
   background: #000;
+  cursor: pointer;
+  user-select: none;
 }
 .adm-gal-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.adm-gal-kind {
+.adm-gal-check {
   position: absolute;
   left: 6px;
   top: 6px;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.adm-gal-card.is-selected .adm-gal-check {
+  background: var(--sky);
+  border-color: var(--sky);
+}
+.adm-gal-cb {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  cursor: pointer;
+  accent-color: #03131d;
+}
+.adm-gal-kind {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
   font-size: 10.5px;
   font-weight: 700;
   padding: 2px 6px;

@@ -53,6 +53,15 @@ class ItemPatchIn(BaseModel):
     sort: int | None = None
 
 
+class BatchDeleteIn(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=200)
+
+
+class BatchMoveIn(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=200)
+    section_id: int
+
+
 def _shape_item(row: dict) -> dict:
     thumb = row.get("thumb_path")
     media_path = row["media_path"]
@@ -441,3 +450,83 @@ def delete_item(item_id: int, user: dict = Depends(_moderator)) -> None:
     media_service.remove(item["media_path"])
     media_service.remove(item["thumb_path"])
     audit.record(user, "gallery.item.delete", f"gallery_item:{item_id}")
+
+
+@router.post("/items/batch-delete")
+def batch_delete_items(payload: BatchDeleteIn, user: dict = Depends(_moderator)) -> dict:
+    ids = sorted({int(i) for i in payload.ids if int(i) > 0})
+    if not ids:
+        raise HTTPException(400, "请选择至少一项影像")
+    placeholders = ",".join("?" for _ in ids)
+    with get_db() as conn:
+        rows = query_all(
+            conn,
+            f"SELECT id, media_path, thumb_path FROM gallery_items WHERE id IN ({placeholders})",  # noqa: S608
+            tuple(ids),
+        )
+        if rows:
+            del_ids = [int(r["id"]) for r in rows]
+            del_ph = ",".join("?" for _ in del_ids)
+            conn.execute(
+                f"DELETE FROM gallery_items WHERE id IN ({del_ph})",  # noqa: S608
+                tuple(del_ids),
+            )
+    for r in rows:
+        media_service.remove(r["media_path"])
+        media_service.remove(r["thumb_path"])
+    deleted_ids = [int(r["id"]) for r in rows]
+    audit.record(
+        user,
+        "gallery.item.batch_delete",
+        f"gallery_items:{len(deleted_ids)}",
+        f"批量删除 {len(deleted_ids)} 项影像",
+    )
+    return {"deleted": len(deleted_ids), "ids": deleted_ids}
+
+
+@router.post("/items/batch-move")
+def batch_move_items(payload: BatchMoveIn, user: dict = Depends(_moderator)) -> dict:
+    ids = sorted({int(i) for i in payload.ids if int(i) > 0})
+    if not ids:
+        raise HTTPException(400, "请选择至少一项影像")
+    placeholders = ",".join("?" for _ in ids)
+    with get_db() as conn:
+        sec = query_one(
+            conn, "SELECT id, title FROM gallery_sections WHERE id = ?", (payload.section_id,)
+        )
+        if sec is None:
+            raise HTTPException(404, "目标专题不存在")
+        rows = query_all(
+            conn,
+            f"SELECT id, section_id, pinned FROM gallery_items WHERE id IN ({placeholders})",  # noqa: S608
+            tuple(ids),
+        )
+        if rows:
+            hit_ids = [int(r["id"]) for r in rows]
+            hit_ph = ",".join("?" for _ in hit_ids)
+            existing_hero = query_one(
+                conn,
+                f"SELECT id FROM gallery_items WHERE section_id = ? AND pinned = 2 AND id NOT IN ({hit_ph})",  # noqa: S608
+                (payload.section_id, *hit_ids),
+            )
+            moved_heroes = [int(r["id"]) for r in rows if int(r["pinned"] or 0) == 2]
+            if moved_heroes:
+                demote = moved_heroes if existing_hero else moved_heroes[1:]
+                if demote:
+                    d_ph = ",".join("?" for _ in demote)
+                    conn.execute(
+                        f"UPDATE gallery_items SET pinned = 1 WHERE id IN ({d_ph})",  # noqa: S608
+                        tuple(demote),
+                    )
+            conn.execute(
+                f"UPDATE gallery_items SET section_id = ? WHERE id IN ({hit_ph})",  # noqa: S608
+                (payload.section_id, *hit_ids),
+            )
+    moved_ids = [int(r["id"]) for r in rows]
+    audit.record(
+        user,
+        "gallery.item.batch_move",
+        f"gallery_section:{payload.section_id}",
+        f"批量移动 {len(moved_ids)} 项影像到 {sec['title']}",
+    )
+    return {"moved": len(moved_ids), "section_id": payload.section_id, "ids": moved_ids}

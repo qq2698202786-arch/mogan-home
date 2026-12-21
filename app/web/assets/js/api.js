@@ -111,6 +111,9 @@ export const api = {
   uploadGalleryItems: (sectionId, form) => request(`/api/gallery/sections/${sectionId}/upload`, { method: "POST", form }),
   patchGalleryItem: (id, payload) => request(`/api/gallery/items/${id}`, { method: "PATCH", body: payload }),
   deleteGalleryItem: (id) => request(`/api/gallery/items/${id}`, { method: "DELETE" }),
+  batchDeleteGalleryItems: (ids) => request("/api/gallery/items/batch-delete", { method: "POST", body: { ids } }),
+  batchMoveGalleryItems: (ids, section_id) =>
+    request("/api/gallery/items/batch-move", { method: "POST", body: { ids, section_id } }),
 
   // 广播
   broadcasts: (params) => request("/api/broadcast/messages" + qs(params)),
