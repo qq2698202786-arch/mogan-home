@@ -89,6 +89,29 @@ export const api = {
   reply: (id, body) => request(`/api/forum/threads/${id}/replies`, { method: "POST", body: { body } }),
   uploadForumImage: (form) => request("/api/forum/media", { method: "POST", form }),
 
+  // 统一动态广场（合并留言墙 + 论坛）
+  posts: (params) => request("/api/posts" + qs(params)),
+  post: (id) => request(`/api/posts/${id}`),
+  postByThread: (threadId) => request(`/api/posts/by-thread/${threadId}`),
+  createPost: (payload) => request("/api/posts", { method: "POST", body: payload }),
+  uploadPostMedia: (form) => request("/api/posts/media", { method: "POST", form }),
+  likePost: (id) => request(`/api/posts/${id}/like`, { method: "POST" }),
+  replyPost: (id, body) => request(`/api/posts/${id}/replies`, { method: "POST", body: { body } }),
+  deletePost: (id) => request(`/api/posts/${id}`, { method: "DELETE" }),
+  deletePostReply: (id) => request(`/api/posts/replies/${id}`, { method: "DELETE" }),
+  pinPost: (id) => request(`/api/posts/${id}/pin`, { method: "POST" }),
+  lockPost: (id) => request(`/api/posts/${id}/lock`, { method: "POST" }),
+
+  // 首页专题影像墙
+  gallery: () => request("/api/gallery"),
+  gallerySectionItems: (slug, params) => request(`/api/gallery/sections/${encodeURIComponent(slug)}/items` + qs(params)),
+  createGallerySection: (payload) => request("/api/gallery/sections", { method: "POST", body: payload }),
+  patchGallerySection: (id, payload) => request(`/api/gallery/sections/${id}`, { method: "PATCH", body: payload }),
+  deleteGallerySection: (id) => request(`/api/gallery/sections/${id}`, { method: "DELETE" }),
+  uploadGalleryItems: (sectionId, form) => request(`/api/gallery/sections/${sectionId}/upload`, { method: "POST", form }),
+  patchGalleryItem: (id, payload) => request(`/api/gallery/items/${id}`, { method: "PATCH", body: payload }),
+  deleteGalleryItem: (id) => request(`/api/gallery/items/${id}`, { method: "DELETE" }),
+
   // 广播
   broadcasts: (params) => request("/api/broadcast/messages" + qs(params)),
   channels: () => request("/api/broadcast/channels"),

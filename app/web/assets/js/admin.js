@@ -13,6 +13,7 @@ const $ = (sel, root = document) => root.querySelector(sel);
 
 const SECTIONS = [
   { key: "overview", label: "概览", ico: "◎", perm: "console" },
+  { key: "gallery", label: "影像墙", ico: "🖼", perm: "content.moderate" },
   { key: "wall", label: "留言审核", ico: "☁", perm: "content.moderate" },
   { key: "forum", label: "论坛管理", ico: "✎", perm: "content.moderate" },
   { key: "chat", label: "聊天记录", ico: "✉", perm: "content.moderate" },
@@ -168,6 +169,199 @@ const auditRows = (items) =>
 
 // ── 各分区 ──────────────────────────────────────────────────────────────
 const PANELS = {
+  async gallery(panel) {
+    let sections = [];
+    let activeSlug = "";
+
+    const renderSectionItems = async (sec) => {
+      const box = $("#adm-gal-items", panel);
+      if (!box) return;
+      box.innerHTML = skeleton(3);
+      try {
+        const res = await api.gallerySectionItems(sec.slug, { kind: "all", limit: 200 });
+        const items = (res.items || []).filter((x) => !x.legacy);
+        if (!items.length) {
+          box.innerHTML = `<div class="empty">「${esc(sec.title)}」还没有上传影像，使用上方批量上传按钮添加照片或视频。</div>`;
+          return;
+        }
+        box.innerHTML = `
+          <div class="adm-gal-grid">
+            ${items
+              .map(
+                (it) => `
+              <div class="adm-gal-card" data-item="${it.id}">
+                <div class="adm-gal-thumb">
+                  <img src="${esc(it.thumb_url)}" alt="" loading="lazy" />
+                  <span class="adm-gal-kind">${it.kind === "video" ? "▶ 视频" : "照片"}</span>
+                  ${it.pinned === 2 ? `<span class="adm-gal-pin adm-gal-pin--hero">置顶主图</span>` : it.pinned === 1 ? `<span class="adm-gal-pin">首页精选</span>` : ""}
+                </div>
+                <div class="adm-gal-meta">
+                  <div class="adm-gal-title" title="${esc(it.title)}">${esc(it.title || "未命名")}</div>
+                  <div class="adm-gal-btns">
+                    ${it.kind === "image" ? `<button type="button" class="btn btn--sm btn--ghost" data-pin="${it.id}" data-val="${it.pinned === 2 ? 1 : 2}">${it.pinned === 2 ? "取消主图" : "设为主图"}</button>` : ""}
+                    <button type="button" class="btn btn--sm btn--ghost" data-pin="${it.id}" data-val="${it.pinned >= 1 ? 0 : 1}">${it.pinned >= 1 ? "取消精选" : "首页精选"}</button>
+                    <button type="button" class="btn btn--sm btn--ghost" data-del-item="${it.id}" style="color:var(--danger)">删除</button>
+                  </div>
+                </div>
+              </div>`,
+              )
+              .join("")}
+          </div>`;
+
+        box.querySelectorAll("[data-pin]").forEach((btn) => {
+          btn.onclick = async () => {
+            try {
+              await api.patchGalleryItem(Number(btn.dataset.pin), { pinned: Number(btn.dataset.val) });
+              toast("已更新展示权重");
+              await loadAll(sec.slug);
+            } catch (err) {
+              toast(errText(err), "error");
+            }
+          };
+        });
+        box.querySelectorAll("[data-del-item]").forEach((btn) => {
+          btn.onclick = async () => {
+            if (!confirm("确定删除这项影像？磁盘文件也会一并清理。")) return;
+            try {
+              await api.deleteGalleryItem(Number(btn.dataset.delItem));
+              toast("已删除");
+              await loadAll(sec.slug);
+            } catch (err) {
+              toast(errText(err), "error");
+            }
+          };
+        });
+      } catch (err) {
+        box.innerHTML = `<div class="empty">${esc(errText(err))}</div>`;
+      }
+    };
+
+    const loadAll = async (keepSlug = "") => {
+      try {
+        const res = await api.gallery();
+        sections = res.sections || [];
+      } catch (err) {
+        panel.innerHTML = `<div class="empty">${esc(errText(err))}</div>`;
+        return;
+      }
+      activeSlug = keepSlug && sections.some((s) => s.slug === keepSlug) ? keepSlug : sections[0]?.slug || "";
+      const sec = sections.find((s) => s.slug === activeSlug) || sections[0];
+
+      panel.innerHTML = `
+        <div class="panel-title">
+          <h3>首页专题影像墙</h3>
+          <button type="button" class="btn btn--sm btn--primary" id="adm-gal-new-sec">＋ 新建专题</button>
+        </div>
+        <p class="small muted" style="margin:0 0 12px">支持按专题批量上传照片/视频（自动生成缩略图与视频封面），并自由指定「首页置顶主图」与「首页精选」。</p>
+        <div class="adm-gal-secs">
+          ${sections
+            .map(
+              (s) => `
+            <button type="button" class="pill-btn${s.slug === activeSlug ? " is-active" : ""}" data-pick-sec="${esc(s.slug)}">
+              ${esc(s.icon ? `${s.icon} ` : "")}${esc(s.title)} (${s.total_count})
+            </button>`,
+            )
+            .join("")}
+        </div>
+        ${
+          sec
+            ? `<div class="card adm-gal-upload" style="margin:12px 0">
+                 <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+                   <div>
+                     <strong>批量上传到「${esc(sec.title)}」</strong>
+                     <div class="small muted">支持多选 JPG / PNG / WebP / MP4 / WebM，单次最多 50 个文件</div>
+                   </div>
+                   <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                     <select class="select" id="adm-gal-pin" style="width:auto">
+                       <option value="0">仅进相册</option>
+                       <option value="1">加入首页精选</option>
+                       <option value="2">首张设为置顶主图</option>
+                     </select>
+                     <label class="btn btn--primary btn--sm" for="adm-gal-files">选择文件并上传</label>
+                     <input type="file" id="adm-gal-files" accept="image/*,video/*" multiple hidden />
+                   </div>
+                 </div>
+                 <div class="small muted" id="adm-gal-status" style="margin-top:6px"></div>
+               </div>
+               <div id="adm-gal-items"></div>`
+            : `<div class="empty">还没有影像专题</div>`
+        }`;
+
+      panel.querySelectorAll("[data-pick-sec]").forEach((b) => {
+        b.onclick = () => loadAll(b.dataset.pickSec);
+      });
+
+      panel.querySelector("#adm-gal-new-sec")?.addEventListener("click", () => {
+        openModal(
+          `<h2>新建影像专题</h2>
+           <div style="display:flex;flex-direction:column;gap:10px;margin-top:12px">
+             <div class="field"><label for="gs-slug">标识（英文/数字）</label><input class="input" id="gs-slug" placeholder="例如：annual-2026" /></div>
+             <div class="field"><label for="gs-title">专题名称</label><input class="input" id="gs-title" placeholder="例如：2026 年度大会" /></div>
+             <div class="field"><label for="gs-icon">图标（可选 emoji）</label><input class="input" id="gs-icon" placeholder="📸" maxlength="8" /></div>
+             <div class="field"><label for="gs-badge">角标文案</label><input class="input" id="gs-badge" placeholder="重点专题" maxlength="24" /></div>
+             <div class="field"><label for="gs-desc">简介</label><input class="input" id="gs-desc" placeholder="一句话说明专题内容" /></div>
+           </div>
+           <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px">
+             <button type="button" class="btn" id="gs-cancel">取消</button>
+             <button type="button" class="btn btn--primary" id="gs-save">创建</button>
+           </div>`,
+          {
+            onMount(view) {
+              view.querySelector("#gs-cancel").onclick = closeModal;
+              view.querySelector("#gs-save").onclick = async () => {
+                const payload = {
+                  slug: val(view, "#gs-slug"),
+                  title: val(view, "#gs-title"),
+                  icon: val(view, "#gs-icon"),
+                  badge: val(view, "#gs-badge"),
+                  description: val(view, "#gs-desc"),
+                };
+                if (!/^[a-z0-9][a-z0-9_-]{0,39}$/.test(payload.slug)) {
+                  return toast("标识需为小写字母/数字开头", "error");
+                }
+                if (!payload.title) return toast("请填写专题名称", "error");
+                try {
+                  await api.createGallerySection(payload);
+                  closeModal();
+                  toast("专题已创建");
+                  await loadAll(payload.slug);
+                } catch (err) {
+                  toast(errText(err), "error");
+                }
+              };
+            },
+          },
+        );
+      });
+
+      const fileInput = $("#adm-gal-files", panel);
+      if (fileInput && sec) {
+        fileInput.addEventListener("change", async () => {
+          const picked = [...(fileInput.files || [])];
+          fileInput.value = "";
+          if (!picked.length) return;
+          const status = $("#adm-gal-status", panel);
+          const pinVal = $("#adm-gal-pin", panel)?.value || "0";
+          status.textContent = `正在上传并生成缩略图（共 ${picked.length} 个文件）…`;
+          const fd = new FormData();
+          for (const f of picked.slice(0, 50)) fd.append("files", f);
+          fd.append("pinned", pinVal);
+          try {
+            const res = await api.uploadGalleryItems(sec.id, fd);
+            toast(`已成功上传 ${res.count} 项影像`);
+            await loadAll(sec.slug);
+          } catch (err) {
+            status.textContent = "";
+            toast(errText(err), "error");
+          }
+        });
+      }
+
+      if (sec) await renderSectionItems(sec);
+    };
+
+    await loadAll();
+  },
   async overview(panel, ctx, goto) {
     try {
       const o = await api.adminOverview();

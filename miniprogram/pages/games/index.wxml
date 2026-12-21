@@ -1,0 +1,61 @@
+<view class="page">
+  <view wx:if="{{!user}}" class="empty-box">
+    <text class="gate-title">🎮 娱乐中心仅向团队成员开放</text>
+    <text class="small muted gate-sub">登录后即可进入莫干山地信实验室 3D 园区与多人棋牌/街机大厅。</text>
+    <view class="btn-primary" style="margin-top:24rpx" bindtap="goLogin">去登录 →</view>
+  </view>
+
+  <view wx:elif="{{loading && !items.length}}" class="empty-box">加载娱乐大厅…</view>
+  <view wx:elif="{{!enabled}}" class="empty-box">{{error || '娱乐中心暂未开启'}}</view>
+
+  <view wx:else>
+    <!-- 顶部置顶：莫干山地信实验室 3D 体素世界 -->
+    <view wx:if="{{featured}}" class="hero-card">
+      <view class="hero-media">
+        <image
+          class="hero-img"
+          src="{{voxelMode==='disco' ? featured.cover_disco : featured.cover_day}}"
+          mode="aspectFill"
+        />
+        <text class="hero-live">● {{featured.status_label}}</text>
+        <view class="mode-sw">
+          <view class="mode-btn {{voxelMode==='day'?'active':''}}" data-mode="day" bindtap="setVoxelMode">晴昼全景</view>
+          <view class="mode-btn {{voxelMode==='disco'?'active':''}}" data-mode="disco" bindtap="setVoxelMode">迪斯科</view>
+        </view>
+      </view>
+      <view class="hero-body">
+        <text class="hero-title">{{featured.title}}</text>
+        <text class="hero-sub">{{featured.subtitle}}</text>
+        <view wx:if="{{featured.features.length}}" class="feat-tags">
+          <text wx:for="{{featured.features}}" wx:key="*this" class="feat-tag">{{item}}</text>
+        </view>
+        <view class="hero-actions">
+          <view class="btn-primary hero-go" data-id="{{featured.id}}" bindtap="launchGame">进入 3D 园区 →</view>
+          <view class="btn-ghost" data-id="{{featured.id}}" bindtap="copyGameLink">复制链接</view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 分类筛选 -->
+    <view class="filter-row">
+      <view class="f-pill {{category==='all'?'active':''}}" data-cat="all" bindtap="setCategory">全部 ({{items.length}})</view>
+      <view class="f-pill {{category==='multiplayer'?'active':''}}" data-cat="multiplayer" bindtap="setCategory">多人联机</view>
+      <view class="f-pill {{category==='single'?'active':''}}" data-cat="single" bindtap="setCategory">单人休闲</view>
+    </view>
+
+    <!-- 其余游戏网格 -->
+    <view class="games-grid">
+      <view wx:for="{{filtered}}" wx:key="id" class="gcard" data-id="{{item.id}}" bindtap="launchGame">
+        <view class="gcard-top">
+          <text class="gcard-mode">{{item.mode_label}}</text>
+          <text class="gcard-st {{item.status==='online'?'st-on':'st-off'}}">{{item.status==='online'?'在线':'待启动'}}</text>
+        </view>
+        <text class="gcard-title">{{item.title}}</text>
+        <text class="gcard-desc">{{item.subtitle || item.description}}</text>
+        <view class="gcard-foot">
+          <text class="gcard-play">{{item.status==='online' ? '开始游戏 →' : '查看状态'}}</text>
+        </view>
+      </view>
+    </view>
+  </view>
+</view>

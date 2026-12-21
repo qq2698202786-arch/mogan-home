@@ -23,6 +23,7 @@ from ..security import (
     client_ip,
     current_user,
     ensure_can_post,
+    extract_ws_token,
     require_perm,
     require_poster,
     resolve_session,
@@ -64,7 +65,7 @@ async def post_message(payload: dict, user: dict = Depends(require_poster)) -> d
 
 @router.websocket("/ws/chat")
 async def chat_socket(websocket: WebSocket) -> None:
-    token = websocket.cookies.get(COOKIE_NAME)
+    token = extract_ws_token(websocket)
     user = resolve_session(token) if token else None
     if user is None:
         await websocket.close(code=4401, reason="请先登录")

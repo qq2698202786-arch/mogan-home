@@ -80,6 +80,115 @@ def init_db(path: Path | str | None = None) -> None:
         _migrate(conn)
         conn.executescript(sql)
         _ensure_superadmin(conn)
+        _sync_legacy_posts(conn)
+        _ensure_default_gallery_sections(conn)
+
+
+def _sync_legacy_posts(conn: sqlite3.Connection) -> None:
+    """幂等把历史 wall_posts / forum_threads / forum_replies 导入统一 posts 表。"""
+    # 1. 留言墙 → short 动态
+    wall_rows = conn.execute(
+        """SELECT w.* FROM wall_posts w
+           WHERE NOT EXISTS (
+             SELECT 1 FROM posts p WHERE p.legacy_source = 'wall:' || w.id
+           )
+           ORDER BY w.id ASC"""
+    ).fetchall()
+    for w in wall_rows:
+        cur = conn.execute(
+            """INSERT INTO posts
+               (kind, author_id, guest_name, body, mood, status, likes,
+                legacy_source, created_at)
+               VALUES ('short', ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                w["author_id"],
+                w["guest_name"],
+                w["text"] or "",
+                w["mood"],
+                w["status"],
+                w["likes"],
+                f"wall:{w['id']}",
+                w["created_at"],
+            ),
+        )
+        post_id = int(cur.lastrowid or 0)
+        if w["media_path"]:
+            conn.execute(
+                """INSERT INTO post_media
+                   (post_id, kind, media_path, media_mime, media_bytes, media_seconds, sort)
+                   VALUES (?,?,?,?,?,?,0)""",
+                (
+                    post_id,
+                    w["kind"] if w["kind"] in ("image", "audio", "video") else "image",
+                    w["media_path"],
+                    w["media_mime"],
+                    w["media_bytes"],
+                    w["media_seconds"],
+                ),
+            )
+        conn.execute(
+            """INSERT OR IGNORE INTO post_likes (post_id, user_id, created_at)
+               SELECT ?, user_id, created_at FROM wall_likes WHERE post_id = ?""",
+            (post_id, w["id"]),
+        )
+
+    # 2. 论坛主题 → article 长文
+    thread_rows = conn.execute(
+        """SELECT t.* FROM forum_threads t
+           WHERE NOT EXISTS (
+             SELECT 1 FROM posts p WHERE p.legacy_source = 'thread:' || t.id
+           )
+           ORDER BY t.id ASC"""
+    ).fetchall()
+    for t in thread_rows:
+        conn.execute(
+            """INSERT INTO posts
+               (kind, author_id, category_id, title, body, pinned, locked, status,
+                views, reply_count, last_reply_at, legacy_source, created_at)
+               VALUES ('article', ?, ?, ?, ?, ?, ?, 'approved', ?, ?, ?, ?, ?)""",
+            (
+                t["author_id"],
+                t["category_id"],
+                t["title"],
+                t["body"],
+                t["pinned"],
+                t["locked"],
+                t["views"],
+                t["reply_count"],
+                t["last_reply_at"],
+                f"thread:{t['id']}",
+                t["created_at"],
+            ),
+        )
+
+    # 3. 论坛回复 → post_replies
+    conn.execute(
+        """INSERT OR IGNORE INTO post_replies (post_id, author_id, body, legacy_source, created_at)
+           SELECT p.id, r.author_id, r.body, 'reply:' || r.id, r.created_at
+           FROM forum_replies r
+           JOIN posts p ON p.legacy_source = 'thread:' || r.thread_id"""
+    )
+
+
+def _ensure_default_gallery_sections(conn: sqlite3.Connection) -> None:
+    """种子默认影像墙专题板块（仅在 gallery_sections 为空时写入）。"""
+    if conn.execute("SELECT 1 FROM gallery_sections LIMIT 1").fetchone():
+        return
+    from datetime import UTC, datetime
+
+    now = datetime.now(UTC).replace(microsecond=0).isoformat()
+    defaults = (
+        ("gongjianying", "攻坚营", "🔥", "重点置顶", "时空智能攻坚营启动仪式、任务挂帅墙与绿叶签到实录。", 1, 10),
+        ("mogan", "莫干足迹", "🏔", "团队历程", "从莫干山第一行代码到连接全球节点的团队记忆。", 0, 20),
+        ("lab", "实验室日常", "🧪", "研发风采", "技术分享、园区实景与研发团队的日常瞬间。", 0, 30),
+    )
+    for slug, title, icon, badge, desc, featured, sort in defaults:
+        conn.execute(
+            """INSERT OR IGNORE INTO gallery_sections
+               (slug, title, icon, badge, description, featured, sort, created_at)
+               VALUES (?,?,?,?,?,?,?,?)""",
+            (slug, title, icon, badge, desc, featured, sort, now),
+        )
 
 
 def _ensure_superadmin(conn: sqlite3.Connection) -> None:

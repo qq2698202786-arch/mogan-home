@@ -1,0 +1,53 @@
+<view class="chat-wrap">
+  <view wx:if="{{!user}}" class="page">
+    <view class="empty-box">
+      <text class="gate-title">💬 团队聊天室</text>
+      <text class="small muted">与网页端、SSH 终端共用同一房间，登录后即可实时收发消息。</text>
+      <view class="btn-primary" style="margin-top:24rpx" bindtap="goLogin">去登录 →</view>
+    </view>
+  </view>
+
+  <block wx:else>
+    <view class="chat-status">
+      <text class="st-dot {{connected?'on':''}}"></text>
+      <text class="small muted">{{connected ? '已实时连接 · #lobby（网页 & SSH 互通）' : '连接中 / 离线回退 HTTP'}}</text>
+    </view>
+
+    <scroll-view class="chat-scroll" scroll-y="true" scroll-into-view="{{lastAnchor}}">
+      <view class="msg-list">
+        <view wx:if="{{!messages.length}}" class="small muted" style="text-align:center;padding:48rpx 0">
+          还没有消息，发第一句打个招呼吧
+        </view>
+        <view
+          wx:for="{{messages}}"
+          wx:key="id"
+          id="m-{{item.id}}"
+          class="msg-row {{item.isMe?'me':''}}"
+        >
+          <view class="msg-av">{{item.initial}}</view>
+          <view class="msg-bubble">
+            <view class="msg-meta">
+              <text class="msg-name">{{item.display_name}}</text>
+              <text class="msg-src">{{item.source === 'ssh' ? 'SSH' : 'Web/MP'}} · {{item.time_text}}</text>
+            </view>
+            <text class="msg-body" user-select="true">{{item.body}}</text>
+          </view>
+        </view>
+        <view id="chat-bottom" style="height:20rpx"></view>
+      </view>
+    </scroll-view>
+
+    <view class="chat-bar">
+      <input
+        class="chat-input"
+        placeholder="说点什么…"
+        placeholder-style="color:#8e8e93"
+        value="{{draft}}"
+        bindinput="onInput"
+        confirm-type="send"
+        bindconfirm="send"
+      />
+      <view class="chat-send" bindtap="send">发送</view>
+    </view>
+  </block>
+</view>

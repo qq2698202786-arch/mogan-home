@@ -11,6 +11,8 @@ import { createEarth } from "./earth.js";
 import { createRichEditor } from "./editor.js";
 import { createSky } from "./sky.js";
 import { renderStory } from "./story.js";
+import { mountHomeGallery } from "./gallery.js";
+export { renderFeed, renderPost } from "./feed.js";
 import { c, hrefAttrs, html, imageUrl, list, rich, text } from "./content.js";
 import {
   avatar, backLink, clock, closeModal, crumbs, empty, esc, fromNow, mdLite, openImageLightbox, openModal,
@@ -146,7 +148,23 @@ export async function renderHome(root, _params, ctx) {
       <div class="card">${skeleton(2)}</div>
       <div class="card">${skeleton(2)}</div>
     </div>
+
+    <div id="home-gallery" class="home-gallery-anchor"></div>
+
+    <div class="section-title"><h2>${text("about.team_title")}</h2><span>${text("about.team_en")}</span></div>
+    <div id="home-members" class="member-grid">${skeleton(2)}</div>
   `;
+
+  // 站内「直达攻坚营影像」按钮若用户已在首页，点击时直接平滑滚动
+  root.querySelectorAll('a[href="#/?focus=gallery"]').forEach((a) => {
+    a.addEventListener("click", (evt) => {
+      const target = $("#home-gallery", root);
+      if (target) {
+        evt.preventDefault();
+        target.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    });
+  });
 
   // 地球：首页用紧凑模式（小圆点 + 飞线），不显示气泡；管理台设置了主视觉图片时不画地球
   const globeBox = $("#home-globe", root);
@@ -216,21 +234,24 @@ export async function renderHome(root, _params, ctx) {
   }
 
   try {
-    const [threads, wall] = await Promise.all([api.threads({ limit: 4 }), api.wall({ limit: 4 })]);
+    const [articles, shorts] = await Promise.all([
+      api.posts({ tab: "article", limit: 4 }),
+      api.posts({ tab: "short", limit: 4 }),
+    ]);
     $("#home-community", root).innerHTML = `
       <div class="card">
-        <div class="panel-title"><h3>${text("home.threads_title")}</h3><a class="small muted" href="#/forum">全部 →</a></div>
+        <div class="panel-title"><h3>${text("home.threads_title")}</h3><a class="small muted" href="#/feed?tab=article">全部 →</a></div>
         ${
-          threads.items.length
-            ? threads.items
+          articles.items.length
+            ? articles.items
                 .map(
                   (t) => `
-          <a class="row row--link" href="#/forum/t/${t.id}" style="padding:12px 4px">
+          <a class="row row--link" href="#/feed/p/${t.id}" style="padding:12px 4px">
             <div style="flex:1;min-width:0">
-              <div class="row__title" style="font-size:14.5px">${esc(t.title)}</div>
+              <div class="row__title" style="font-size:14.5px">${esc(t.title || excerpt(t.body, 48))}</div>
               <div class="row__meta" style="margin:3px 0 0">
-                <span>${esc(t.author_name || "匿名")}</span>
-                <span>${t.reply_count} 回复</span>
+                <span>${esc(t.author_name || "成员")}</span>
+                <span>${t.reply_count || 0} 回复</span>
                 <span>${esc(fromNow(t.last_reply_at || t.created_at))}</span>
               </div>
             </div>
@@ -241,18 +262,18 @@ export async function renderHome(root, _params, ctx) {
         }
       </div>
       <div class="card">
-        <div class="panel-title"><h3>${text("home.clouds_title")}</h3><a class="small muted" href="#/wall">全部 →</a></div>
+        <div class="panel-title"><h3>最新动态</h3><a class="small muted" href="#/feed?tab=short">全部 →</a></div>
         ${
-          wall.items.length
-            ? wall.items
+          shorts.items.length
+            ? shorts.items
                 .map(
                   (p) => `
-          <a href="#/wall" style="display:flex;gap:10px;padding:11px 0;border-top:1px solid var(--line)">
-            ${avatar(p.user_name || p.guest_name || "访客", p.avatar_hue || 200, 26, p.avatar_url)}
+          <a href="#/feed/p/${p.id}" style="display:flex;gap:10px;padding:11px 0;border-top:1px solid var(--line)">
+            ${avatar(p.author_name || "成员", p.avatar_hue || 200, 26, p.avatar_url)}
             <div style="min-width:0">
-              <div class="small" style="font-weight:600">${esc(p.user_name || p.guest_name || "访客")}
-                <span class="muted" style="font-weight:400">${p.kind !== "text" ? `· ${{ image: "照片", audio: "语音", video: "视频" }[p.kind]}` : ""}</span></div>
-              <div style="font-size:14px;line-height:1.6">${esc((p.text || "").slice(0, 60))}${(p.text || "").length > 60 ? "…" : ""}</div>
+              <div class="small" style="font-weight:600">${esc(p.author_name || "成员")}
+                <span class="muted" style="font-weight:400">${(p.media || []).length ? `· ${p.media.length} 个附件` : ""}</span></div>
+              <div style="font-size:14px;line-height:1.6">${esc((p.body || "").slice(0, 60))}${(p.body || "").length > 60 ? "…" : ""}</div>
             </div>
           </a>`,
                 )
@@ -262,6 +283,32 @@ export async function renderHome(root, _params, ctx) {
       </div>`;
   } catch {
     $("#home-community", root).innerHTML = "";
+  }
+
+  // 专题影像墙（紧接在「社区里正在发生」下方）
+  const focusGallery = new URLSearchParams(location.hash.split("?")[1] || "").get("focus") === "gallery";
+  mountHomeGallery($("#home-gallery", root), { focus: focusGallery });
+
+  // 原「关于」页的团队成员名录并入首页底部
+  try {
+    const roleLabel = { superadmin: "超级管理员", admin: "管理员", moderator: "版主", member: "成员" };
+    const members = await api.members();
+    $("#home-members", root).innerHTML = members.length
+      ? members
+          .map(
+            (m) => `
+        <div class="member-card">
+          ${avatar(m.display_name, m.avatar_hue ?? 200, 40, m.avatar_url)}
+          <div style="min-width:0">
+            <div style="font-size:14px;font-weight:650">${esc(m.display_name)}</div>
+            <div class="small muted">${roleLabel[m.role] || "成员"}${m.geo_city ? ` · 📍 ${esc(m.geo_city)}` : ""}</div>
+          </div>
+        </div>`,
+          )
+          .join("")
+      : empty("暂无成员");
+  } catch {
+    $("#home-members", root).innerHTML = "";
   }
 }
 

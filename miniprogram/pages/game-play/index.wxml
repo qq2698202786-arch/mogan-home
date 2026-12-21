@@ -1,0 +1,6 @@
+<web-view wx:if="{{url}}" src="{{url}}" binderror="onWebError"></web-view>
+<view wx:else class="page">
+  <view class="empty-box">
+    <text>游戏地址无效</text>
+  </view>
+</view>

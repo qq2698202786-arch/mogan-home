@@ -99,6 +99,8 @@ PAGES: tuple[Page, ...] = (
             ),
             F("nav.home", "导航 · 首页", default="首页"),
             F("nav.home_en", "导航 · 首页（英文）", default="Home"),
+            F("nav.feed", "导航 · 动态", default="动态"),
+            F("nav.feed_en", "导航 · 动态（英文）", default="Feed"),
             F("nav.wall", "导航 · 留言墙", default="留言墙"),
             F("nav.wall_en", "导航 · 留言墙（英文）", default="Clouds"),
             F("nav.forum", "导航 · 论坛", default="论坛"),
@@ -156,9 +158,9 @@ PAGES: tuple[Page, ...] = (
                 "主按钮",
                 "list",
                 default=[
-                    {"label": "☁️ 放飞一朵云", "href": "#/wall", "style": "primary"},
+                    {"label": "✦ 进入动态广场", "href": "#/feed", "style": "primary"},
                     {"label": "🌏 进入地图聊天室", "href": "#/chat", "style": "default"},
-                    {"label": "看技术帖 →", "href": "#/forum", "style": "ghost"},
+                    {"label": "🔥 直达攻坚营影像 ↓", "href": "#/?focus=gallery", "style": "ghost"},
                 ],
                 item=(
                     F("label", "按钮文字"),
@@ -195,11 +197,11 @@ PAGES: tuple[Page, ...] = (
                 "list",
                 default=[
                     {
-                        "icon": "☁️",
+                        "icon": "✦",
                         "image": "",
-                        "title": "留言墙 · Clouds",
-                        "desc": "文字、照片、语音、视频，每一条都是飘过莫干山的一朵云。",
-                        "href": "#/wall",
+                        "title": "动态广场 · Feed",
+                        "desc": "短动态、照片音视频与长文技术讨论合一，一个时间流串联全团队。",
+                        "href": "#/feed",
                     },
                     {
                         "icon": "🌏",
@@ -209,11 +211,11 @@ PAGES: tuple[Page, ...] = (
                         "href": "#/chat",
                     },
                     {
-                        "icon": "🧭",
+                        "icon": "🔥",
                         "image": "",
-                        "title": "技术论坛 · Forum",
-                        "desc": "架构讨论、踩坑记录、接口约定，沉淀下来的才是团队的记忆。",
-                        "href": "#/forum",
+                        "title": "攻坚营与影像墙 · Gallery",
+                        "desc": "时空智能攻坚营实景照片、现场视频与团队足迹，首页直接浏览。",
+                        "href": "#/?focus=gallery",
                     },
                 ],
                 item=(

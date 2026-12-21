@@ -10,10 +10,12 @@ from fastapi import (
     Depends,
     File,
     HTTPException,
+    Query,
     Request,
     Response,
     UploadFile,
 )
+from fastapi.responses import RedirectResponse
 
 from ..db import get_db, insert, query_one
 from ..models import LoginIn, ProfileIn, RegisterIn, UserOut
@@ -24,6 +26,7 @@ from ..security import (
     create_session,
     current_user,
     destroy_session,
+    extract_request_token,
     hash_password,
     iso,
     now_utc,
@@ -116,9 +119,43 @@ def login(
     return _to_out(row)
 
 
+@router.post("/token")
+def login_token(
+    payload: LoginIn, request: Request, response: Response, background: BackgroundTasks
+) -> dict:
+    """供微信小程序等无自动 Cookie 容器客户端使用的登录接口：返回 Bearer Token + 用户信息。"""
+    with get_db() as conn:
+        row = query_one(conn, "SELECT * FROM users WHERE username = ?", (payload.username,))
+    if row is None or not verify_password(payload.password, row["password_hash"]):
+        raise HTTPException(401, "用户名或口令不正确")
+    if row.get("status") == "banned":
+        raise HTTPException(403, "该账号已被停用，请联系管理员")
+    token = create_session(row["id"])
+    set_session_cookie(response, token)
+    background.add_task(geo.record, row["id"], client_ip(request))
+    return {"token": token, "user": _to_out(row).model_dump()}
+
+
+@router.get("/webview-handoff", include_in_schema=False)
+def webview_handoff(
+    token: str = Query(..., min_length=16, max_length=128),
+    next_path: str = Query("/games/moganshan-voxel/", alias="next"),
+) -> Response:
+    """小程序 <web-view> 进娱乐中心游戏时的免登桥接：校验会话 token，种下 HttpOnly Cookie 并 302 跳转。"""
+    user = resolve_session(token)
+    if user is None:
+        raise HTTPException(401, "会话无效或已过期，请重新登录")
+    target = (next_path or "").strip()
+    if not (target.startswith("/games/") or target.startswith("/arcade/")) or "://" in target or target.startswith("//"):
+        raise HTTPException(400, "不允许的跳转目标")
+    resp = RedirectResponse(url=target, status_code=302)
+    set_session_cookie(resp, token)
+    return resp
+
+
 @router.post("/logout")
 def logout(request: Request, response: Response) -> dict:
-    token = request.cookies.get(COOKIE_NAME)
+    token = extract_request_token(request)
     if token:
         destroy_session(token)
     clear_session_cookie(response)

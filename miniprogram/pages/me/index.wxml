@@ -1,0 +1,64 @@
+<view class="page">
+  <!-- 账户卡片 / 登录表单 -->
+  <view wx:if="{{user}}" class="card profile-card">
+    <view class="profile-av">{{user.initial}}</view>
+    <view class="profile-info">
+      <text class="profile-name">{{user.display_name}}</text>
+      <text class="small muted">@{{user.username}} · {{user.role}}</text>
+    </view>
+    <view class="btn-ghost" bindtap="doLogout">退出</view>
+  </view>
+
+  <view wx:else class="card">
+    <text class="sec-h">登录莫干地球之家</text>
+    <text class="small muted" style="display:block;margin-bottom:18rpx">登录一次后持久保存会话 Token，与网页端和 SSH 共用账号。</text>
+    <input class="field-in" placeholder="用户名（如 admin / lin）" placeholder-style="color:#8e8e93" value="{{username}}" bindinput="onUser" />
+    <input class="field-in" password="true" placeholder="口令" placeholder-style="color:#8e8e93" value="{{password}}" bindinput="onPass" />
+    <view class="btn-primary" bindtap="doLogin">{{loggingIn ? '登录中…' : '登录'}}</view>
+  </view>
+
+  <!-- @提到我的 -->
+  <view wx:if="{{user}}" class="card block">
+    <view class="block-head">
+      <text class="sec-h">@ 提到我的 ({{unreadMentions}} 未读)</text>
+      <text wx:if="{{unreadMentions > 0}}" class="link" bindtap="markAllMentions">全部已读</text>
+    </view>
+    <view wx:if="{{!mentions.length}}" class="small muted">暂无 @提及通知</view>
+    <view wx:for="{{mentions}}" wx:key="id" class="row-item">
+      <text class="row-t">{{item.actor_name}} · {{item.source_label}}</text>
+      <text class="small muted">{{item.preview}}</text>
+    </view>
+  </view>
+
+  <!-- 团队广播 -->
+  <view class="card block">
+    <view class="block-head">
+      <text class="sec-h">📢 团队广播</text>
+      <text class="small muted">最近 5 条</text>
+    </view>
+    <view wx:if="{{!broadcasts.length}}" class="small muted">暂无广播消息</view>
+    <view wx:for="{{broadcasts}}" wx:key="id" class="row-item">
+      <text class="row-t">{{item.title}}</text>
+      <text class="small muted">{{item.body}}</text>
+    </view>
+  </view>
+
+  <!-- 后端环境切换（方便 DevTools 切本地 / .138 / 阿里云） -->
+  <view class="card block">
+    <text class="sec-h">🌐 后端服务地址</text>
+    <view class="preset-row">
+      <view
+        wx:for="{{presets}}"
+        wx:key="key"
+        class="preset-btn {{apiBase===item.url?'active':''}}"
+        data-url="{{item.url}}"
+        bindtap="pickPreset"
+      >{{item.label}}</view>
+    </view>
+    <view class="custom-row">
+      <input class="field-in custom-in" value="{{apiBaseInput}}" bindinput="onApiInput" placeholder="https://你的阿里云域名" />
+      <view class="btn-ghost" bindtap="saveApiBase">应用</view>
+    </view>
+    <text class="small muted">当前：{{apiBase}}</text>
+  </view>
+</view>
