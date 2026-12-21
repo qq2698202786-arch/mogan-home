@@ -253,6 +253,18 @@ def test_gallery_batch_move_and_batch_delete(client, clean_db, as_user):
     assert client.get(f"/api/gallery/sections/{sec_a['slug']}/items").json()["total"] == 1
 
 
+def test_gallery_upload_no_50_file_cap(client, clean_db, as_user):
+    as_user("admin3", role="admin")
+    secs = client.get("/api/gallery").json()["sections"]
+    sec = next(s for s in secs if s["slug"] == "lab")
+
+    files = [("files", (f"img_{i:02d}.png", io.BytesIO(_png_bytes()), "image/png")) for i in range(55)]
+    res = client.post(f"/api/gallery/sections/{sec['id']}/upload", data={"pinned": "0"}, files=files)
+    assert res.status_code == 201, res.text
+    assert res.json()["count"] == 55
+    assert client.get("/api/gallery/sections/lab/items").json()["total"] == 55
+
+
 def test_bearer_token_auth_and_webview_handoff_for_miniprogram(client, clean_db, make_user):
     make_user("mpuser", password="password123", role="member", display_name="小程序成员")
     res = client.post("/api/auth/token", json={"username": "mpuser", "password": "password123"})

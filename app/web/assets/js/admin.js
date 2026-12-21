@@ -414,7 +414,7 @@ const PANELS = {
                  <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
                    <div>
                      <strong>批量上传到「${esc(sec.title)}」</strong>
-                     <div class="small muted">支持多选 JPG / PNG / WebP / MP4 / WebM，单次最多 50 个文件</div>
+                     <div class="small muted">支持多选 JPG / PNG / WebP / MP4 / WebM，自动分批上传不限数量</div>
                    </div>
                    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
                      <select class="select" id="adm-gal-pin" style="width:auto">
@@ -485,19 +485,94 @@ const PANELS = {
           const picked = [...(fileInput.files || [])];
           fileInput.value = "";
           if (!picked.length) return;
+
           const status = $("#adm-gal-status", panel);
+          const pickLabel = panel.querySelector('label[for="adm-gal-files"]');
           const pinVal = $("#adm-gal-pin", panel)?.value || "0";
-          status.textContent = `正在上传并生成缩略图（共 ${picked.length} 个文件）…`;
-          const fd = new FormData();
-          for (const f of picked.slice(0, 50)) fd.append("files", f);
-          fd.append("pinned", pinVal);
-          try {
-            const res = await api.uploadGalleryItems(sec.id, fd);
-            toast(`已成功上传 ${res.count} 项影像`);
+
+          // Build small chunks: videos or files > 8 MB upload 1-by-1; images pack up to 5 files / ~15 MB per batch.
+          const MAX_BATCH_FILES = 5;
+          const MAX_BATCH_BYTES = 15 * 1024 * 1024;
+          const isHeavy = (f) =>
+            (f.type || "").startsWith("video/") ||
+            /\.(mp4|webm|mov)$/i.test(f.name || "") ||
+            (f.size || 0) > 8 * 1024 * 1024;
+
+          const chunks = [];
+          let cur = [];
+          let curBytes = 0;
+          for (const f of picked) {
+            if (isHeavy(f)) {
+              if (cur.length) {
+                chunks.push(cur);
+                cur = [];
+                curBytes = 0;
+              }
+              chunks.push([f]);
+              continue;
+            }
+            if (cur.length >= MAX_BATCH_FILES || (cur.length > 0 && curBytes + (f.size || 0) > MAX_BATCH_BYTES)) {
+              chunks.push(cur);
+              cur = [];
+              curBytes = 0;
+            }
+            cur.push(f);
+            curBytes += f.size || 0;
+          }
+          if (cur.length) chunks.push(cur);
+
+          fileInput.disabled = true;
+          if (pickLabel) pickLabel.style.pointerEvents = "none";
+
+          let uploaded = 0;
+          const failed = [];
+          let heroAssigned = false;
+
+          for (let ci = 0; ci < chunks.length; ci++) {
+            const batch = chunks[ci];
+            status.textContent = `正在分批上传 ${uploaded} / ${picked.length}（第 ${ci + 1} / ${chunks.length} 批）…`;
+            const fd = new FormData();
+            for (const f of batch) fd.append("files", f);
+            const batchPin = pinVal === "2" ? (heroAssigned ? "1" : "2") : pinVal;
+            fd.append("pinned", batchPin);
+            try {
+              const res = await api.uploadGalleryItems(sec.id, fd);
+              uploaded += res.count || batch.length;
+              if (pinVal === "2" && (res.count || 0) > 0) heroAssigned = true;
+            } catch (err) {
+              // If a multi-file batch failed, retry individually so one bad file does not block the rest.
+              if (batch.length > 1) {
+                for (const single of batch) {
+                  const sfd = new FormData();
+                  sfd.append("files", single);
+                  sfd.append("pinned", pinVal === "2" ? (heroAssigned ? "1" : "2") : pinVal);
+                  try {
+                    const sres = await api.uploadGalleryItems(sec.id, sfd);
+                    uploaded += sres.count || 1;
+                    if (pinVal === "2" && (sres.count || 0) > 0) heroAssigned = true;
+                  } catch (serr) {
+                    failed.push(`${single.name}（${errText(serr)}）`);
+                  }
+                }
+              } else {
+                failed.push(`${batch[0].name}（${errText(err)}）`);
+              }
+            }
+          }
+
+          fileInput.disabled = false;
+          if (pickLabel) pickLabel.style.pointerEvents = "";
+
+          if (failed.length) {
+            toast(`已上传 ${uploaded} / ${picked.length} 项（${failed.length} 项失败）`, "error");
             await loadAll(sec.slug);
-          } catch (err) {
-            status.textContent = "";
-            toast(errText(err), "error");
+            const nextStatus = $("#adm-gal-status", panel);
+            if (nextStatus) {
+              nextStatus.textContent = `部分文件上传失败：${failed.slice(0, 5).join("；")}${failed.length > 5 ? ` 等 ${failed.length} 项` : ""}`;
+            }
+          } else {
+            toast(`已成功上传 ${uploaded} 项影像`);
+            await loadAll(sec.slug);
           }
         });
       }
