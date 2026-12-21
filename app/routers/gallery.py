@@ -337,8 +337,6 @@ async def upload_section_items(
 ) -> dict:
     if not files:
         raise HTTPException(400, "请选择至少一个照片或视频文件")
-    if len(files) > 50:
-        raise HTTPException(400, "单次批量上传最多 50 个文件")
     pin_val = max(0, min(2, int(pinned)))
 
     with get_db() as conn:
