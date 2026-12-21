@@ -117,9 +117,36 @@ def purge_expired_sessions() -> int:
 # ── FastAPI 依赖 ─────────────────────────────────────────────────────────
 
 
+def extract_request_token(request: Request) -> str | None:
+    """优先读浏览器 Cookie，其次读 Authorization: Bearer <token>（供小程序/移动端客户端使用）。"""
+    cookie_token = request.cookies.get(COOKIE_NAME)
+    if cookie_token:
+        return cookie_token
+    auth = request.headers.get("authorization") or ""
+    if auth.lower().startswith("bearer "):
+        tok = auth[7:].strip()
+        if tok:
+            return tok
+    return None
+
+
+def extract_ws_token(websocket) -> str | None:
+    """WebSocket 认证：Cookie → Authorization Bearer → ?token= 查询参数。"""
+    cookie_token = websocket.cookies.get(COOKIE_NAME)
+    if cookie_token:
+        return cookie_token
+    auth = websocket.headers.get("authorization") or ""
+    if auth.lower().startswith("bearer "):
+        tok = auth[7:].strip()
+        if tok:
+            return tok
+    q = (websocket.query_params.get("token") or "").strip()
+    return q or None
+
+
 def current_user(request: Request) -> dict | None:
     """解析当前用户；未登录返回 None（用于可选登录的接口）。"""
-    user = resolve_session(request.cookies.get(COOKIE_NAME))
+    user = resolve_session(extract_request_token(request))
     if user:
         # 轻量记录活跃时间，供"在线成员"展示；每 5 分钟最多写一次
         _touch(user["id"])

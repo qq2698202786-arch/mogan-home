@@ -6,7 +6,7 @@ import json
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
-from ..security import COOKIE_NAME, resolve_session
+from ..security import extract_ws_token, resolve_session
 from ..services import sitecfg
 from ..services.voxel import hub
 
@@ -17,7 +17,7 @@ MAX_FRAME_BYTES = 4096
 
 @router.websocket("/ws/voxel")
 async def voxel_socket(websocket: WebSocket) -> None:
-    token = websocket.cookies.get(COOKIE_NAME)
+    token = extract_ws_token(websocket)
     user = resolve_session(token) if token else None
     if user is None:
         await websocket.close(code=4401, reason="请先登录")

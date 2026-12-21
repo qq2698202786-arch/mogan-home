@@ -1,0 +1,68 @@
+page {
+  background-color: #fafafa;
+  color: #111111;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "SF Pro Text", "Helvetica Neue", sans-serif;
+  font-size: 28rpx;
+  line-height: 1.5;
+  box-sizing: border-box;
+}
+
+view, text, scroll-view, input, textarea, button, image {
+  box-sizing: border-box;
+}
+
+.page {
+  padding: 20rpx 22rpx 56rpx;
+}
+
+.card {
+  background: #ffffff;
+  border: 1rpx solid rgba(0, 0, 0, 0.055);
+  border-radius: 30rpx;
+  padding: 26rpx;
+  box-shadow: 0 4rpx 20rpx rgba(0, 0, 0, 0.035);
+}
+
+.muted {
+  color: #8e8e93;
+}
+
+.ink-2 {
+  color: #48484a;
+}
+
+.small {
+  font-size: 23rpx;
+}
+
+.btn-primary {
+  background: #111111;
+  color: #ffffff;
+  font-weight: 600;
+  font-size: 28rpx;
+  border-radius: 999rpx;
+  padding: 20rpx 32rpx;
+  text-align: center;
+  border: none;
+}
+
+.btn-ghost {
+  background: #f2f2f7;
+  color: #111111;
+  font-weight: 600;
+  font-size: 26rpx;
+  border-radius: 999rpx;
+  padding: 16rpx 28rpx;
+  text-align: center;
+  border: none;
+}
+
+.empty-box {
+  padding: 72rpx 32rpx;
+  text-align: center;
+  color: #8e8e93;
+  background: #ffffff;
+  border: 1rpx solid rgba(0, 0, 0, 0.05);
+  border-radius: 30rpx;
+  box-shadow: 0 4rpx 20rpx rgba(0, 0, 0, 0.03);
+}

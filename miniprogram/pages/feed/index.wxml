@@ -1,0 +1,203 @@
+<view class="feed-root">
+  <!-- 无框下划线分栏 + 轻量话题芯片 -->
+  <view class="sticky-head">
+    <view class="tab-strip">
+      <view class="tab-btn {{activeTab==='all'?'active':''}}" data-tab="all" bindtap="onTabTap">
+        <text>全部</text>
+        <view wx:if="{{activeTab==='all'}}" class="tab-bar"></view>
+      </view>
+      <view class="tab-btn {{activeTab==='short'?'active':''}}" data-tab="short" bindtap="onTabTap">
+        <text>短动态</text>
+        <view wx:if="{{activeTab==='short'}}" class="tab-bar"></view>
+      </view>
+      <view class="tab-btn {{activeTab==='article'?'active':''}}" data-tab="article" bindtap="onTabTap">
+        <text>长文</text>
+        <view wx:if="{{activeTab==='article'}}" class="tab-bar"></view>
+      </view>
+      <view class="tab-btn {{activeTab==='media'?'active':''}}" data-tab="media" bindtap="onTabTap">
+        <text>媒体</text>
+        <view wx:if="{{activeTab==='media'}}" class="tab-bar"></view>
+      </view>
+    </view>
+
+    <scroll-view class="topic-strip" scroll-x="true" enable-flex="true" show-scrollbar="{{false}}">
+      <view class="topic-chip {{activeCategory===''?'active':''}}" data-slug="" bindtap="onTopicTap">全部话题</view>
+      <view
+        wx:for="{{categories}}"
+        wx:key="slug"
+        class="topic-chip {{activeCategory===item.slug?'active':''}}"
+        data-slug="{{item.slug}}"
+        bindtap="onTopicTap"
+      >#{{item.name}}</view>
+    </scroll-view>
+  </view>
+
+  <!-- 轻盈纯白圆角卡片流 -->
+  <view class="feed-body">
+    <view wx:if="{{loading && !items.length}}" class="empty-box">加载动态中…</view>
+    <view wx:elif="{{!items.length}}" class="empty-box">{{error || '还没有动态，点右下角 + 发布第一条'}}</view>
+
+    <view wx:else class="post-list">
+      <view wx:for="{{items}}" wx:key="id" class="post-card">
+        <!-- 左侧头像列 -->
+        <view class="av" style="background:hsl({{item.avatar_hue}},65%,46%)">{{item.initial}}</view>
+
+        <!-- 右侧内容列（X / Apple 严谨两栏对齐） -->
+        <view class="p-col">
+          <view class="p-meta">
+            <text class="p-author">{{item.author_name}}</text>
+            <text class="p-time">· {{item.time_text}}</text>
+            <text wx:if="{{item.pinned}}" class="p-pin">置顶</text>
+            <text wx:if="{{item.category_name && item.kind==='short'}}" class="p-topic">#{{item.category_name}}</text>
+          </view>
+
+          <!-- 长文：柔和无框灰底块 -->
+          <view wx:if="{{item.kind==='article'}}" class="art-box" data-id="{{item.id}}" bindtap="openPostDetail">
+            <view class="art-kicker">
+              <text class="art-cat">长文{{item.category_name ? ' · ' + item.category_name : ''}}</text>
+              <text class="art-views">{{item.views}} 浏览</text>
+            </view>
+            <text class="art-title">{{item.title}}</text>
+            <text class="art-excerpt">{{item.excerpt}}</text>
+          </view>
+
+          <!-- 短动态正文与媒体 -->
+          <block wx:else>
+            <text wx:if="{{item.body}}" class="p-text" user-select="true">{{item.body}}</text>
+            <view wx:if="{{item.images.length}}" class="img-grid {{item.images.length===1?'img-grid-1':''}}">
+              <image
+                wx:for="{{item.images}}"
+                wx:for-item="img"
+                wx:key="id"
+                class="p-img"
+                src="{{img.thumb_url}}"
+                mode="aspectFill"
+                data-post-id="{{item.id}}"
+                data-url="{{img.media_url}}"
+                bindtap="previewPostImage"
+              />
+            </view>
+            <video
+              wx:for="{{item.videos}}"
+              wx:for-item="vid"
+              wx:key="id"
+              class="p-video"
+              src="{{vid.media_url}}"
+              poster="{{vid.thumb_url}}"
+              controls
+            />
+          </block>
+
+          <!-- 克制线性图标操作栏（对齐正文列） -->
+          <view class="p-acts">
+            <view class="act-btn {{item.commentsOpen?'act-open':''}}" data-id="{{item.id}}" bindtap="toggleComments">
+              <image class="act-ico" src="{{item.commentsOpen?'/assets/ico-cmt-on.png':'/assets/ico-cmt.png'}}" />
+              <text class="act-num">{{item.reply_count}}</text>
+            </view>
+
+            <view class="act-btn {{item.liked?'act-liked':''}}" data-id="{{item.id}}" bindtap="toggleLike">
+              <image class="act-ico" src="{{item.liked?'/assets/ico-heart-on.png':'/assets/ico-heart.png'}}" />
+              <text class="act-num">{{item.likes}}</text>
+            </view>
+
+            <button
+              class="share-ico-btn"
+              open-type="share"
+              data-id="{{item.id}}"
+              data-title="{{item.title || item.excerpt}}"
+            >
+              <image class="act-ico" src="/assets/ico-share.png" />
+            </button>
+          </view>
+
+          <!-- 行内下拉评论区 -->
+          <view wx:if="{{item.commentsOpen}}" class="cmt-box">
+            <view wx:if="{{item.commentsLoading}}" class="small muted">加载评论中…</view>
+            <block wx:else>
+              <view wx:if="{{!item.replies.length}}" class="cmt-empty">还没有评论，来说一句吧</view>
+              <view wx:for="{{item.replies}}" wx:for-item="r" wx:key="id" class="cmt-row">
+                <text class="cmt-author">{{r.author_name}} </text>
+                <text class="cmt-body" user-select="true">{{r.body}}</text>
+                <text class="cmt-time">  {{r.time_text}}</text>
+              </view>
+
+              <view wx:if="{{item.locked}}" class="small muted" style="margin-top:8rpx">该动态已锁定</view>
+              <view wx:elif="{{user}}" class="cmt-form">
+                <input
+                  class="cmt-input"
+                  placeholder="写下评论…"
+                  placeholder-style="color:#8e8e93"
+                  value="{{item.replyDraft}}"
+                  data-id="{{item.id}}"
+                  bindinput="onReplyInput"
+                  confirm-type="send"
+                  bindconfirm="submitInlineReply"
+                />
+                <view class="cmt-send" data-id="{{item.id}}" bindtap="submitInlineReply">发送</view>
+              </view>
+              <view wx:else class="cmt-login" bindtap="goMeLogin">登录后参与评论 →</view>
+            </block>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <view wx:if="{{hasMore}}" class="more-wrap">
+      <view class="btn-ghost" bindtap="loadMore">加载更多动态</view>
+    </view>
+  </view>
+
+  <!-- 极简纯黑悬浮发帖钮 -->
+  <view class="fab" bindtap="openCompose">
+    <image class="fab-ico" src="/assets/ico-plus.png" />
+  </view>
+
+  <!-- 浅色发布底栏抽屉 -->
+  <view wx:if="{{composeOpen}}" class="modal-mask" bindtap="closeCompose">
+    <view class="modal-sheet" catchtap="noop">
+      <view class="modal-handle"></view>
+      <view class="modal-head">
+        <view class="comp-seg">
+          <view class="comp-tab {{composeMode==='short'?'active':''}}" data-mode="short" bindtap="setComposeMode">短动态</view>
+          <view class="comp-tab {{composeMode==='article'?'active':''}}" data-mode="article" bindtap="setComposeMode">写长文</view>
+        </view>
+        <text class="modal-close" bindtap="closeCompose">取消</text>
+      </view>
+
+      <picker mode="selector" range="{{categoryNames}}" value="{{composeCatIdx}}" bindchange="onComposeCatChange">
+        <view class="cat-picker">话题：{{categoryNames[composeCatIdx] || '不限话题'}} ▾</view>
+      </picker>
+
+      <input
+        wx:if="{{composeMode==='article'}}"
+        class="comp-title"
+        placeholder="长文标题（至少 2 个字）"
+        placeholder-style="color:#8e8e93"
+        value="{{composeTitle}}"
+        bindinput="onComposeTitle"
+      />
+
+      <textarea
+        class="comp-area"
+        placeholder="{{composeMode==='article' ? '输入长文正文（支持 Markdown）…' : '分享此刻的想法、进展或现场照片…'}}"
+        placeholder-style="color:#8e8e93"
+        value="{{composeBody}}"
+        bindinput="onComposeBody"
+        maxlength="{{composeMode==='article' ? 20000 : 2000}}"
+      />
+
+      <view wx:if="{{composeMode==='short'}}" class="comp-media-row">
+        <view wx:for="{{composeMedia}}" wx:key="media_path" class="comp-thumb">
+          <image wx:if="{{item.kind==='image'}}" src="{{item.thumb_url}}" mode="aspectFill" class="comp-thumb-img" />
+          <text wx:else class="small">视频</text>
+          <view class="comp-rm" data-idx="{{index}}" bindtap="removeComposeMedia">×</view>
+        </view>
+        <view wx:if="{{composeMedia.length < 9}}" class="comp-add" bindtap="pickComposeMedia">＋ 照片 / 视频</view>
+      </view>
+
+      <view class="btn-primary {{submitting?'btn-disabled':''}}" bindtap="submitCompose">
+        {{submitting ? '发布中…' : (composeMode==='article' ? '发布长文' : '发布动态')}}
+      </view>
+    </view>
+  </view>
+</view>

@@ -1,0 +1,50 @@
+<view class="page">
+  <view wx:if="{{loading}}" class="empty-box">加载中…</view>
+  <view wx:elif="{{!post}}" class="empty-box">{{error || '动态不存在'}}</view>
+  <view wx:else>
+    <view class="card">
+      <view class="post-head">
+        <view class="avatar-dot" style="background:hsl({{post.avatar_hue}},62%,42%)">{{post.initial}}</view>
+        <view>
+          <text class="author">{{post.author_name}}</text>
+          <text class="small muted">{{post.time_text}}{{post.category_name ? ' · #' + post.category_name : ''}} · {{post.views}} 浏览</text>
+        </view>
+      </view>
+      <text wx:if="{{post.title}}" class="detail-title">{{post.title}}</text>
+      <text class="detail-body" user-select="true">{{post.body}}</text>
+      <view wx:if="{{post.images.length}}" class="img-stack">
+        <image
+          wx:for="{{post.images}}"
+          wx:key="id"
+          src="{{item.media_url}}"
+          mode="widthFix"
+          class="detail-img"
+          data-url="{{item.media_url}}"
+          bindtap="previewImg"
+        />
+      </view>
+      <view class="detail-acts">
+        <view class="act {{post.liked?'liked':''}}" bindtap="toggleLike">{{post.liked ? '♥' : '♡'}} {{post.likes}}</view>
+        <text class="muted small">💬 {{replies.length}} 条评论</text>
+        <button class="share-btn" open-type="share">↗ 转发好友</button>
+      </view>
+    </view>
+
+    <view class="card" style="margin-top:20rpx">
+      <text class="sec-title">全部评论</text>
+      <view wx:if="{{!replies.length}}" class="small muted" style="padding:18rpx 0">还没有评论，来写第一条吧。</view>
+      <view wx:for="{{replies}}" wx:key="id" class="reply-row">
+        <view class="reply-head">
+          <text class="reply-author">{{item.author_name}}</text>
+          <text class="small muted">{{item.time_text}}</text>
+        </view>
+        <text class="reply-body" user-select="true">{{item.body}}</text>
+      </view>
+
+      <view wx:if="{{user && !post.locked}}" class="reply-form">
+        <input class="reply-input" placeholder="写下你的评论…" value="{{draft}}" bindinput="onInput" confirm-type="send" bindconfirm="sendReply" />
+        <view class="reply-send" bindtap="sendReply">发送</view>
+      </view>
+    </view>
+  </view>
+</view>

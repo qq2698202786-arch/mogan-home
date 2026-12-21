@@ -1,0 +1,123 @@
+.profile-card {
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+}
+
+.profile-av {
+  width: 88rpx;
+  height: 88rpx;
+  border-radius: 50%;
+  background: #111111;
+  color: #ffffff;
+  font-size: 36rpx;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.profile-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.profile-name {
+  display: block;
+  font-size: 32rpx;
+  font-weight: 700;
+  color: #111111;
+  margin-bottom: 4rpx;
+}
+
+.block {
+  margin-top: 20rpx;
+}
+
+.block-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 14rpx;
+}
+
+.sec-h {
+  display: block;
+  font-size: 29rpx;
+  font-weight: 700;
+  color: #111111;
+  margin-bottom: 10rpx;
+}
+
+.block-head .sec-h {
+  margin-bottom: 0;
+}
+
+.link {
+  font-size: 24rpx;
+  color: #007aff;
+  font-weight: 600;
+}
+
+.field-in {
+  width: 100%;
+  height: 80rpx;
+  padding: 0 24rpx;
+  margin-bottom: 16rpx;
+  border-radius: 20rpx;
+  background: #f2f2f7;
+  color: #111111;
+  font-size: 28rpx;
+}
+
+.row-item {
+  padding: 16rpx 0;
+  border-top: 1rpx solid rgba(0, 0, 0, 0.06);
+}
+
+.row-item:first-of-type {
+  border-top: none;
+  padding-top: 0;
+}
+
+.row-t {
+  display: block;
+  font-size: 27rpx;
+  font-weight: 600;
+  color: #111111;
+  margin-bottom: 4rpx;
+}
+
+.preset-row {
+  display: flex;
+  gap: 12rpx;
+  margin-bottom: 14rpx;
+}
+
+.preset-btn {
+  padding: 10rpx 22rpx;
+  border-radius: 999rpx;
+  background: #f2f2f7;
+  color: #48484a;
+  font-size: 24rpx;
+  font-weight: 500;
+}
+
+.preset-btn.active {
+  background: #111111;
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.custom-row {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  margin-bottom: 10rpx;
+}
+
+.custom-in {
+  flex: 1;
+  margin-bottom: 0;
+}

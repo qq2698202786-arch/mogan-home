@@ -1,0 +1,51 @@
+{
+  "pages": [
+    "pages/feed/index",
+    "pages/games/index",
+    "pages/chat/index",
+    "pages/me/index",
+    "pages/post/index",
+    "pages/game-play/index"
+  ],
+  "window": {
+    "navigationBarBackgroundColor": "#fafafa",
+    "navigationBarTitleText": "动态",
+    "navigationBarTextStyle": "black",
+    "backgroundColor": "#fafafa",
+    "backgroundTextStyle": "dark"
+  },
+  "tabBar": {
+    "color": "#8e8e93",
+    "selectedColor": "#007aff",
+    "backgroundColor": "#ffffff",
+    "borderStyle": "white",
+    "list": [
+      {
+        "pagePath": "pages/feed/index",
+        "text": "动态",
+        "iconPath": "assets/tab-feed.png",
+        "selectedIconPath": "assets/tab-feed-active.png"
+      },
+      {
+        "pagePath": "pages/games/index",
+        "text": "娱乐",
+        "iconPath": "assets/tab-games.png",
+        "selectedIconPath": "assets/tab-games-active.png"
+      },
+      {
+        "pagePath": "pages/chat/index",
+        "text": "聊天",
+        "iconPath": "assets/tab-chat.png",
+        "selectedIconPath": "assets/tab-chat-active.png"
+      },
+      {
+        "pagePath": "pages/me/index",
+        "text": "我的",
+        "iconPath": "assets/tab-me.png",
+        "selectedIconPath": "assets/tab-me-active.png"
+      }
+    ]
+  },
+  "style": "v2",
+  "sitemapLocation": "sitemap.json"
+}
