@@ -35,6 +35,11 @@ RUN grep -vE '^\s*pytest' requirements.txt > /tmp/runtime-requirements.txt \
          -r /tmp/runtime-requirements.txt maxminddb \
     && rm /tmp/runtime-requirements.txt
 
+# 影像墙缩略图 / 视频封面与宽高时长探测依赖 ffmpeg（含 ffprobe）
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY app ./app
 COPY scripts ./scripts
 COPY deploy/docker-entrypoint.sh /usr/local/bin/mogan-entrypoint
