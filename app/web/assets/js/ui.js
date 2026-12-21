@@ -258,14 +258,15 @@ export function closeModal() {
 /**
  * 打开一个模态框。
  * @param {string} html 内部 HTML（调用方负责转义动态内容）
- * @param {{wide?: boolean, onMount?: (root: HTMLElement) => void, onClose?: () => void}} options
+ * @param {{wide?: boolean, className?: string, onMount?: (root: HTMLElement) => void, onClose?: () => void}} options
  */
 export function openModal(html, options = {}) {
   closeModal();
   const host = document.getElementById("modal-host");
+  const cls = ["modal", options.wide ? "modal--wide" : "", options.className || ""].filter(Boolean).join(" ");
   host.innerHTML = `
     <div class="modal-backdrop" role="dialog" aria-modal="true">
-      <div class="modal ${options.wide ? "modal--wide" : ""}" style="position:relative">
+      <div class="${cls}" style="position:relative">
         <button class="modal__close" aria-label="关闭">×</button>
         ${html}
       </div>

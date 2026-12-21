@@ -217,7 +217,7 @@ function paintUser() {
   const slot = document.getElementById("user-slot");
   if (!state.user) {
     slot.innerHTML = `<button class="btn btn--sm" id="login-entry">登录</button>`;
-    document.getElementById("login-entry").onclick = openAuth;
+    document.getElementById("login-entry").onclick = () => openAuth("login");
     return;
   }
   const u = state.user;
@@ -292,41 +292,125 @@ function openPasswordForm() {
 }
 
 // ── 登录 / 注册 ─────────────────────────────────────────────────────────
+const AUTH_EYE_SVG = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>`;
+const AUTH_EYE_OFF_SVG = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a21.8 21.8 0 0 1 5.06-5.94"/><path d="M1 1l22 22"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c6.5 0 10 7 10 7a21.6 21.6 0 0 1-3.17 4.49"/></svg>`;
+const AUTH_ORBIT_SVG = `<svg width="84" height="84" viewBox="0 0 88 88" fill="none" aria-hidden="true"><circle cx="44" cy="44" r="34" stroke="currentColor" stroke-opacity="0.22" stroke-dasharray="3 4"/><circle cx="44" cy="44" r="22" stroke="currentColor" stroke-opacity="0.35"/><ellipse cx="44" cy="44" rx="34" ry="13" transform="rotate(-24 44 44)" stroke="currentColor" stroke-opacity="0.58"/><circle cx="44" cy="44" r="5" fill="currentColor"/><circle cx="72" cy="31" r="3" fill="var(--bamboo)"/></svg>`;
+
 function openAuth(mode = "login") {
+  const initialMode = mode === "register" ? "register" : "login";
+  const isLogin = initialMode === "login";
   openModal(
-    `<div style="text-align:center;margin:4px 0 22px">
-       <span class="brand__seal" style="width:52px;height:52px;font-size:24px;margin:0 auto 14px" aria-hidden="true">莫</span>
-       <h2>欢迎回家 <span class="serif-em muted">Welcome home</span></h2>
-       <p class="modal__sub" style="margin:4px 0 0">用门户账号登录，网页与终端通用。</p>
-     </div>
-     <div class="tabs" role="tablist">
-       <button role="tab" aria-selected="${mode === "login"}" data-tab="login">登录</button>
-       <button role="tab" aria-selected="${mode === "register"}" data-tab="register">注册</button>
-     </div>
-     <div id="auth-login" style="display:${mode === "login" ? "block" : "none"}">
-       <div style="display:flex;flex-direction:column;gap:12px">
-         <div class="field"><label for="l-user">用户名</label><input class="input" id="l-user" autocomplete="username" /></div>
-         <div class="field"><label for="l-pass">口令</label><input class="input" type="password" id="l-pass" autocomplete="current-password" /></div>
-       </div>
-       <button class="btn btn--primary" id="l-submit" style="width:100%;margin-top:18px">登录</button>
-     </div>
-     <div id="auth-register" style="display:${mode === "register" ? "block" : "none"}">
-       <div style="display:flex;flex-direction:column;gap:12px">
-         <div class="field"><label for="r-user">用户名（字母数字，2–32 位）</label><input class="input" id="r-user" autocomplete="username" /></div>
-         <div class="field"><label for="r-name">显示名</label><input class="input" id="r-name" placeholder="同事看到的名字" /></div>
-         <div class="field"><label for="r-pass">口令（至少 8 位）</label><input class="input" type="password" id="r-pass" autocomplete="new-password" /></div>
-       </div>
-       <button class="btn btn--primary" id="r-submit" style="width:100%;margin-top:18px">注册并登录</button>
+    `<div class="auth-split">
+       <aside class="auth-split__brand">
+         <div class="auth-split__id">
+           <span class="auth-mark" aria-hidden="true">莫</span>
+           <span>莫干地球之家</span>
+         </div>
+         <div class="auth-split__visual">
+           <div class="auth-split__orbit">${AUTH_ORBIT_SVG}</div>
+           <h3>一个账号，<br/>连通网页与终端。</h3>
+           <p>登录后即可发布动态、参与地图聊天室、进入娱乐中心，并与微信小程序和 SSH 共享同一身份。</p>
+         </div>
+         <div class="auth-split__meta">
+           <span class="auth-split__coord"><span class="auth-split__dot"></span>30.6°N · 119.9°E MOGANSHAN</span>
+           <span>网页 · 小程序 · SSH 终端通用</span>
+         </div>
+       </aside>
+       <section class="auth-split__form">
+         <div class="auth-split__head">
+           <h2 id="auth-heading">${isLogin ? '欢迎回家 <span class="serif-em muted">Welcome</span>' : '加入莫干地球 <span class="serif-em muted">Join us</span>'}</h2>
+           <p class="auth-split__sub" id="auth-sub">${isLogin ? "使用你的团队门户账号继续" : "创建新成员账号，即刻进入客厅"}</p>
+         </div>
+         <div class="auth-utabs" role="tablist">
+           <button type="button" role="tab" aria-selected="${isLogin}" data-tab="login">登录</button>
+           <button type="button" role="tab" aria-selected="${!isLogin}" data-tab="register">新成员注册</button>
+         </div>
+         <div id="auth-login" style="display:${isLogin ? "block" : "none"}">
+           <div class="auth-stack">
+             <div class="field">
+               <label for="l-user">用户名</label>
+               <input class="input auth-input" id="l-user" placeholder="输入门户用户名" autocomplete="username" />
+             </div>
+             <div class="field">
+               <label for="l-pass">口令 <span class="auth-hint">Enter 登录</span></label>
+               <div class="auth-pass-wrap">
+                 <input class="input auth-input auth-input--pass" type="password" id="l-pass" placeholder="输入登录口令" autocomplete="current-password" />
+                 <button type="button" class="auth-eye" data-eye="#l-pass" aria-label="显示或隐藏口令">${AUTH_EYE_SVG}</button>
+               </div>
+             </div>
+             <div class="auth-err" id="l-err" role="alert"></div>
+             <button type="button" class="btn btn--primary auth-cta" id="l-submit">登录门户</button>
+           </div>
+         </div>
+         <div id="auth-register" style="display:${!isLogin ? "block" : "none"}">
+           <div class="auth-stack">
+             <div class="field">
+               <label for="r-user">用户名 <span class="auth-hint">字母数字，2–32 位</span></label>
+               <input class="input auth-input" id="r-user" placeholder="例如 linche" autocomplete="username" />
+             </div>
+             <div class="field">
+               <label for="r-name">显示名</label>
+               <input class="input auth-input" id="r-name" placeholder="同事看到的名字" />
+             </div>
+             <div class="field">
+               <label for="r-pass">口令 <span class="auth-hint">至少 8 位</span></label>
+               <div class="auth-pass-wrap">
+                 <input class="input auth-input auth-input--pass" type="password" id="r-pass" placeholder="设置登录口令" autocomplete="new-password" />
+                 <button type="button" class="auth-eye" data-eye="#r-pass" aria-label="显示或隐藏口令">${AUTH_EYE_SVG}</button>
+               </div>
+             </div>
+             <div class="auth-err" id="r-err" role="alert"></div>
+             <button type="button" class="btn btn--primary auth-cta" id="r-submit">注册并登录</button>
+           </div>
+         </div>
+         <div class="auth-split__foot">
+           <span>忘记口令？请联系团队管理员重置</span>
+           <span class="mono">TLS · HTTPS</span>
+         </div>
+       </section>
      </div>`,
     {
+      className: "modal--auth",
       onMount(view) {
         const tabs = view.querySelectorAll("[data-tab]");
+        const heading = view.querySelector("#auth-heading");
+        const sub = view.querySelector("#auth-sub");
+        const loginBox = view.querySelector("#auth-login");
+        const regBox = view.querySelector("#auth-register");
+        const lErr = view.querySelector("#l-err");
+        const rErr = view.querySelector("#r-err");
+
+        const setErr = (el, msg) => {
+          if (!el) return;
+          el.textContent = msg || "";
+          el.classList.toggle("is-show", Boolean(msg));
+        };
+
         tabs.forEach((tab) => {
           tab.addEventListener("click", () => {
             const name = tab.dataset.tab;
+            const toLogin = name === "login";
             tabs.forEach((t) => t.setAttribute("aria-selected", String(t.dataset.tab === name)));
-            view.querySelector("#auth-login").style.display = name === "login" ? "block" : "none";
-            view.querySelector("#auth-register").style.display = name === "register" ? "block" : "none";
+            loginBox.style.display = toLogin ? "block" : "none";
+            regBox.style.display = toLogin ? "none" : "block";
+            heading.innerHTML = toLogin
+              ? '欢迎回家 <span class="serif-em muted">Welcome</span>'
+              : '加入莫干地球 <span class="serif-em muted">Join us</span>';
+            sub.textContent = toLogin ? "使用你的团队门户账号继续" : "创建新成员账号，即刻进入客厅";
+            setErr(lErr, "");
+            setErr(rErr, "");
+            view.querySelector(toLogin ? "#l-user" : "#r-user")?.focus();
+          });
+        });
+
+        view.querySelectorAll("[data-eye]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const input = view.querySelector(btn.dataset.eye);
+            if (!input) return;
+            const show = input.type === "password";
+            input.type = show ? "text" : "password";
+            btn.innerHTML = show ? AUTH_EYE_OFF_SVG : AUTH_EYE_SVG;
+            input.focus();
           });
         });
 
@@ -335,42 +419,65 @@ function openAuth(mode = "login") {
           await syncMentionsForUser();
           paintUser();
           startEvents();
-          view.querySelector(".modal__close").click();
+          view.querySelector(".modal__close")?.click();
           toast(`欢迎，${user.display_name}`);
           route();
         };
 
-        view.querySelector("#l-submit").addEventListener("click", async () => {
+        const lSubmit = view.querySelector("#l-submit");
+        lSubmit.addEventListener("click", async () => {
           const username = view.querySelector("#l-user").value.trim();
           const password = view.querySelector("#l-pass").value;
-          if (!username || !password) return toast("请填写用户名和口令", "error");
+          if (!username || !password) {
+            setErr(lErr, "请填写用户名和口令");
+            return toast("请填写用户名和口令", "error");
+          }
+          setErr(lErr, "");
+          lSubmit.disabled = true;
+          lSubmit.textContent = "登录中…";
           try {
-            afterAuth(await api.login(username, password));
+            await afterAuth(await api.login(username, password));
           } catch (err) {
-            toast(err.detail || "登录失败", "error");
+            const msg = err.detail || "登录失败";
+            setErr(lErr, msg);
+            toast(msg, "error");
+            lSubmit.disabled = false;
+            lSubmit.textContent = "登录门户";
           }
         });
 
-        view.querySelector("#r-submit").addEventListener("click", async () => {
+        const rSubmit = view.querySelector("#r-submit");
+        rSubmit.addEventListener("click", async () => {
           const payload = {
             username: view.querySelector("#r-user").value.trim(),
             display_name: view.querySelector("#r-name").value.trim(),
             password: view.querySelector("#r-pass").value,
           };
           if (!payload.username || !payload.display_name || !payload.password) {
+            setErr(rErr, "请填写完整信息");
             return toast("请填写完整", "error");
           }
+          setErr(rErr, "");
+          rSubmit.disabled = true;
+          rSubmit.textContent = "注册中…";
           try {
             await api.register(payload);
-            afterAuth(await api.login(payload.username, payload.password));
+            await afterAuth(await api.login(payload.username, payload.password));
           } catch (err) {
-            toast(err.detail || "注册失败", "error");
+            const msg = err.detail || "注册失败";
+            setErr(rErr, msg);
+            toast(msg, "error");
+            rSubmit.disabled = false;
+            rSubmit.textContent = "注册并登录";
           }
         });
 
-        view.querySelector("#l-user")?.focus();
-        view.querySelector("#auth-login").addEventListener("keydown", (evt) => {
-          if (evt.key === "Enter") view.querySelector("#l-submit").click();
+        view.querySelector(isLogin ? "#l-user" : "#r-user")?.focus();
+        loginBox.addEventListener("keydown", (evt) => {
+          if (evt.key === "Enter") lSubmit.click();
+        });
+        regBox.addEventListener("keydown", (evt) => {
+          if (evt.key === "Enter") rSubmit.click();
         });
       },
     },

@@ -184,14 +184,42 @@ const PANELS = {
           box.innerHTML = `<div class="empty">「${esc(sec.title)}」还没有上传影像，使用上方批量上传按钮添加照片或视频。</div>`;
           return;
         }
+        const selected = new Set();
+        let lastIdx = -1;
+        const otherSections = sections.filter((s) => s.id !== sec.id);
+
         box.innerHTML = `
+          <div class="adm-gal-batch" id="adm-gal-batch">
+            <div class="adm-gal-batch__left">
+              <span class="adm-gal-batch__count" id="adm-gal-sel-count">已选 0 / ${items.length} 项</span>
+              <button type="button" class="btn btn--sm btn--ghost" id="adm-gal-sel-all">全选本页</button>
+              <button type="button" class="btn btn--sm btn--ghost" id="adm-gal-sel-unpinned">只选未置顶</button>
+              <button type="button" class="btn btn--sm btn--ghost" id="adm-gal-sel-invert">反选</button>
+              <button type="button" class="btn btn--sm btn--ghost" id="adm-gal-sel-clear" disabled>取消选择</button>
+            </div>
+            <div class="adm-gal-batch__right">
+              ${
+                otherSections.length
+                  ? `<select class="select select--sm" id="adm-gal-move-target" style="width:auto" disabled>
+                       ${otherSections.map((s) => `<option value="${s.id}">${esc(s.icon ? `${s.icon} ` : "")}${esc(s.title)}</option>`).join("")}
+                     </select>
+                     <button type="button" class="btn btn--sm" id="adm-gal-batch-move" disabled>移动到专题</button>`
+                  : ""
+              }
+              <button type="button" class="btn btn--sm btn--danger" id="adm-gal-batch-del" disabled>批量删除</button>
+            </div>
+          </div>
+          <div class="small muted" style="margin:0 0 10px">点击缩略图或左上角复选框可多选，按住 Shift 点击可连选区间${res.total > items.length ? `（当前显示前 ${items.length} / 共 ${res.total} 项）` : ""}。</div>
           <div class="adm-gal-grid">
             ${items
               .map(
-                (it) => `
-              <div class="adm-gal-card" data-item="${it.id}">
-                <div class="adm-gal-thumb">
+                (it, idx) => `
+              <div class="adm-gal-card" data-item="${it.id}" data-idx="${idx}" data-pinned="${it.pinned}">
+                <div class="adm-gal-thumb" data-toggle-card="${it.id}" data-idx="${idx}">
                   <img src="${esc(it.thumb_url)}" alt="" loading="lazy" />
+                  <label class="adm-gal-check" title="选择此项">
+                    <input type="checkbox" class="adm-gal-cb" data-cb-id="${it.id}" data-idx="${idx}" />
+                  </label>
                   <span class="adm-gal-kind">${it.kind === "video" ? "▶ 视频" : "照片"}</span>
                   ${it.pinned === 2 ? `<span class="adm-gal-pin adm-gal-pin--hero">置顶主图</span>` : it.pinned === 1 ? `<span class="adm-gal-pin">首页精选</span>` : ""}
                 </div>
@@ -207,6 +235,123 @@ const PANELS = {
               )
               .join("")}
           </div>`;
+
+        const syncSelectionUI = () => {
+          const n = selected.size;
+          const countEl = $("#adm-gal-sel-count", box);
+          if (countEl) {
+            countEl.textContent = `已选 ${n} / ${items.length} 项`;
+            countEl.classList.toggle("is-active", n > 0);
+          }
+          const delBtn = $("#adm-gal-batch-del", box);
+          if (delBtn) {
+            delBtn.disabled = n === 0;
+            delBtn.textContent = n > 0 ? `批量删除 (${n})` : "批量删除";
+          }
+          const moveBtn = $("#adm-gal-batch-move", box);
+          const moveSel = $("#adm-gal-move-target", box);
+          if (moveBtn) {
+            moveBtn.disabled = n === 0;
+            moveBtn.textContent = n > 0 ? `移动 (${n})` : "移动到专题";
+          }
+          if (moveSel) moveSel.disabled = n === 0;
+          const clrBtn = $("#adm-gal-sel-clear", box);
+          if (clrBtn) clrBtn.disabled = n === 0;
+          box.querySelectorAll(".adm-gal-card").forEach((card) => {
+            const id = Number(card.dataset.item);
+            const on = selected.has(id);
+            card.classList.toggle("is-selected", on);
+            const cb = card.querySelector(".adm-gal-cb");
+            if (cb) cb.checked = on;
+          });
+        };
+
+        const toggleIdx = (idx, shiftKey) => {
+          const id = items[idx]?.id;
+          if (!id) return;
+          const targetOn = !selected.has(id);
+          if (shiftKey && lastIdx >= 0 && lastIdx < items.length) {
+            const [lo, hi] = idx < lastIdx ? [idx, lastIdx] : [lastIdx, idx];
+            for (let i = lo; i <= hi; i++) {
+              if (targetOn) selected.add(items[i].id);
+              else selected.delete(items[i].id);
+            }
+          } else if (targetOn) {
+            selected.add(id);
+          } else {
+            selected.delete(id);
+          }
+          lastIdx = idx;
+          syncSelectionUI();
+        };
+
+        box.querySelectorAll("[data-toggle-card]").forEach((thumb) => {
+          thumb.addEventListener("click", (evt) => {
+            evt.preventDefault();
+            toggleIdx(Number(thumb.dataset.idx), evt.shiftKey);
+          });
+        });
+
+        $("#adm-gal-sel-all", box).onclick = () => {
+          items.forEach((it) => selected.add(it.id));
+          syncSelectionUI();
+        };
+        $("#adm-gal-sel-unpinned", box).onclick = () => {
+          selected.clear();
+          items.forEach((it) => {
+            if (!it.pinned) selected.add(it.id);
+          });
+          syncSelectionUI();
+        };
+        $("#adm-gal-sel-invert", box).onclick = () => {
+          items.forEach((it) => {
+            if (selected.has(it.id)) selected.delete(it.id);
+            else selected.add(it.id);
+          });
+          syncSelectionUI();
+        };
+        $("#adm-gal-sel-clear", box).onclick = () => {
+          selected.clear();
+          lastIdx = -1;
+          syncSelectionUI();
+        };
+
+        $("#adm-gal-batch-del", box).onclick = async () => {
+          const ids = [...selected];
+          if (!ids.length) return;
+          if (!confirm(`确定批量删除选中的 ${ids.length} 项影像？磁盘文件也会一并清理且不可恢复。`)) return;
+          const btn = $("#adm-gal-batch-del", box);
+          btn.disabled = true;
+          btn.textContent = "删除中…";
+          try {
+            const resDel = await api.batchDeleteGalleryItems(ids);
+            toast(`已批量删除 ${resDel.deleted} 项影像`);
+            await loadAll(sec.slug);
+          } catch (err) {
+            toast(errText(err), "error");
+            syncSelectionUI();
+          }
+        };
+
+        $("#adm-gal-batch-move", box)?.addEventListener("click", async () => {
+          const ids = [...selected];
+          const selEl = $("#adm-gal-move-target", box);
+          const targetId = Number(selEl?.value || 0);
+          const targetSec = otherSections.find((s) => s.id === targetId);
+          if (!ids.length || !targetId || !targetSec) return;
+          if (!confirm(`将选中的 ${ids.length} 项影像移动到「${targetSec.title}」？`)) return;
+          const btn = $("#adm-gal-batch-move", box);
+          btn.disabled = true;
+          btn.textContent = "移动中…";
+          try {
+            const resMove = await api.batchMoveGalleryItems(ids, targetId);
+            toast(`已移动 ${resMove.moved} 项影像到「${targetSec.title}」`);
+            await loadAll(sec.slug);
+          } catch (err) {
+            toast(errText(err), "error");
+            syncSelectionUI();
+          }
+        });
 
         box.querySelectorAll("[data-pin]").forEach((btn) => {
           btn.onclick = async () => {
