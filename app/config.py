@@ -122,10 +122,6 @@ class Settings:
     games_enabled: bool = _bool("MOGAN_GAMES_ENABLED", True)
     game_cs16_port: int = _int("MOGAN_GAME_CS16_PORT", 27016)
     game_cs16_url: str = os.environ.get("MOGAN_GAME_CS16_URL", "")
-    game_scribblers_port: int = _int("MOGAN_GAME_SCRIBBLERS_PORT", 8091)
-    game_scribblers_url: str = os.environ.get("MOGAN_GAME_SCRIBBLERS_URL", "")
-    game_tosios_port: int = _int("MOGAN_GAME_TOSIOS_PORT", 8092)
-    game_tosios_url: str = os.environ.get("MOGAN_GAME_TOSIOS_URL", "")
     #: 麻将、斗地主与掼蛋共用的桌游服务（构建与部署见 deploy/tabletop/）
     game_tabletop_port: int = _int("MOGAN_GAME_TABLETOP_PORT", 8093)
     game_tabletop_url: str = os.environ.get("MOGAN_GAME_TABLETOP_URL", "")

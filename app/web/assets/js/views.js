@@ -1908,12 +1908,11 @@ export async function renderGames(root, params, ctx) {
     <div class="page-head">
       <div>
         <h1>娱乐中心</h1>
-        <p>置顶推荐莫干山地信实验室 3D 联机实景园区，下方挂载多人局域网棋牌与经典街机。</p>
+        <p>置顶推荐莫干山地信实验室 3D 联机实景园区，下方挂载多人联机棋牌与射击游戏。</p>
       </div>
       <div class="segmented" id="games-filter" role="group" aria-label="游戏分类">
         <button type="button" data-cat="all" aria-pressed="true">全部</button>
         <button type="button" data-cat="multiplayer" aria-pressed="false">多人联机</button>
-        <button type="button" data-cat="solo" aria-pressed="false">单人休闲</button>
       </div>
     </div>
     <div id="games-stage" hidden></div>

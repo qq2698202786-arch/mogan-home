@@ -17,7 +17,7 @@ def test_games_returns_mounted_catalog_when_logged_in(client, clean_db, as_user)
     data = res.json()
     assert data["enabled"] is True
     ids = {item["id"] for item in data["items"]}
-    assert {"mahjong", "doudizhu", "guandan", "cs16", "scribblers", "tosios", "moganshan-voxel", "2048", "tetris", "hextris"} <= ids
+    assert ids == {"moganshan-voxel", "liars-bar", "mahjong", "doudizhu", "guandan", "cs16"}
 
 
 def test_games_respects_admin_site_switch(client, clean_db, as_user):
@@ -29,10 +29,14 @@ def test_games_respects_admin_site_switch(client, clean_db, as_user):
 
 
 def test_static_mounted_games_are_served(client, clean_db):
-    for slug in ("moganshan-voxel", "2048", "tetris", "hextris"):
-        res = client.get(f"/games/{slug}/")
-        assert res.status_code == 200, slug
-        assert "<html" in res.text.lower() or "<!doctype" in res.text.lower()
+    res = client.get("/games/moganshan-voxel/")
+    assert res.status_code == 200
+    assert "<html" in res.text.lower() or "<!doctype" in res.text.lower()
+
+
+def test_removed_games_are_no_longer_served(client, clean_db):
+    for slug in ("2048", "tetris", "hextris"):
+        assert client.get(f"/games/{slug}/").status_code == 404, slug
 
 
 def test_moganshan_voxel_v2_assets_and_controls(client, clean_db, as_user):
@@ -117,23 +121,19 @@ def test_proxied_game_urls_probe_local_service_ports(client, clean_db, as_user, 
     _patch_settings(
         monkeypatch,
         games_probe_host="127.0.0.1",
-        game_scribblers_url="/arcade/scribblers/",
-        game_tosios_url="https://192.168.100.138:8443/",
         game_cs16_url="http://192.168.100.138:27016/",
         game_tabletop_url="/arcade/tabletop/",
     )
     seen = _probes(monkeypatch)
     as_user("gamer4")
     items = {i["id"]: i for i in client.get("/api/games").json()["items"]}
-    assert items["scribblers"]["url"] == "/arcade/scribblers/"
-    assert items["tosios"]["url"] == "https://192.168.100.138:8443/"
     assert items["cs16"]["url"] == "http://192.168.100.138:27016/"
     assert items["mahjong"]["url"] == "/arcade/tabletop/?game=sichuan"
     assert items["doudizhu"]["url"] == "/arcade/tabletop/?game=doudizhu"
     assert items["guandan"]["url"] == "/arcade/tabletop/?game=guandan"
     assert all(i["status"] == "online" for k, i in items.items() if k != "liars-bar")
     # 麻将、斗地主与掼蛋是同一个服务，只探测一次
-    assert sorted(seen) == [("127.0.0.1", 8091), ("127.0.0.1", 8092), ("127.0.0.1", 8093), ("127.0.0.1", 27016)]
+    assert sorted(seen) == [("127.0.0.1", 8093), ("127.0.0.1", 27016)]
 
 
 def test_tabletop_games_are_embeddable_multiplayer_and_offline_without_service(
@@ -154,15 +154,15 @@ def test_tabletop_games_are_embeddable_multiplayer_and_offline_without_service(
 
 
 def test_probe_defaults_to_url_host_when_probe_host_unset(client, clean_db, as_user, monkeypatch):
-    _patch_settings(monkeypatch, games_probe_host="", game_tosios_url="http://10.1.2.3:9000/")
+    _patch_settings(monkeypatch, games_probe_host="", game_cs16_url="http://10.1.2.3:9000/")
     seen = _probes(monkeypatch)
     as_user("gamer5")
     client.get("/api/games")
     assert ("10.1.2.3", 9000) in seen
-    assert ("testserver", 8091) in seen
+    assert ("testserver", 8093) in seen
 
 
-# ── 静态单人游戏：不加载外部资源、界面为中文 ─────────────────────────────
+# ── 静态游戏：不加载外部资源、界面为中文 ─────────────────────────────
 
 
 def _static_game_files(slug):
@@ -184,7 +184,7 @@ def test_static_games_do_not_load_or_report_to_outside_hosts():
         r"""|google-analytics|googlesyndication""",
         re.I,
     )
-    for slug in ("moganshan-voxel", "2048", "tetris", "hextris"):
+    for slug in ("moganshan-voxel",):
         for path in _static_game_files(slug)[1]:
             found = loads.findall(path.read_text("utf-8"))
             assert not found, f"{path.name}: {found}"
@@ -195,9 +195,6 @@ def test_static_games_are_in_chinese():
 
     english = {
         "moganshan-voxel": ["New Game", "Game Over"],
-        "2048": ["New Game", "Try again", "Keep going", "How to play", "You win", "Game over!"],
-        "tetris": ["Press Space", "<p>score", "<p>rows"],
-        "hextris": ["HIGH SCORE", "GAME OVER", "Game Paused", "HOW TO PLAY", "arrow keys", "'Play!'", "SHARE MY"],
     }
     for slug, phrases in english.items():
         root, files = _static_game_files(slug)
