@@ -18,12 +18,12 @@ import logging
 from collections.abc import AsyncIterator
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from .config import settings
 from .db import init_db
-from .routers import admin, auth, broadcast, chat, feed, forum, gallery, games, mentions, posts, updates, voxel, wall
+from .routers import admin, auth, broadcast, chat, feed, forum, gallery, games, liars_bar, mentions, posts, updates, voxel, wall
 from .services import content as site_content
 from .services import media as media_service
 
@@ -96,7 +96,7 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
-    for module in (auth, admin, updates, wall, forum, posts, gallery, broadcast, chat, feed, mentions, games, voxel):
+    for module in (auth, admin, updates, wall, forum, posts, gallery, broadcast, chat, feed, mentions, games, voxel, liars_bar):
         app.include_router(module.router)
 
     # ── 媒体 ────────────────────────────────────────────────────────────
@@ -128,6 +128,28 @@ def create_app() -> FastAPI:
             "app": settings.app_name,
             "ssh": bool(getattr(app.state, "ssh_server", None)),
         }
+
+    # ── 外置静态游戏包（Manifest-not-payload：例如 /data/games/liars-bar/） ──
+    @app.get("/games/liars-bar", include_in_schema=False)
+    def liars_bar_redirect() -> RedirectResponse:
+        return RedirectResponse(url="/games/liars-bar/", status_code=302)
+
+    @app.api_route("/games/liars-bar/{file_path:path}", methods=["GET", "HEAD"], include_in_schema=False)
+    def serve_liars_bar(file_path: str) -> FileResponse:
+        base = (settings.data_dir / "games" / "liars-bar").resolve()
+        rel = (file_path or "index.html").lstrip("/")
+        if not rel or rel.endswith("/"):
+            rel = f"{rel}index.html"
+        target = (base / rel).resolve()
+        try:
+            target.relative_to(base)
+        except ValueError as exc:
+            raise HTTPException(404, "未找到") from exc
+        if not target.is_file():
+            raise HTTPException(404, "骗子酒馆静态资源包尚未部署")
+        is_immutable = rel.startswith(("assets/", "vo-qwen/", "draco/", "models/", "chars/"))
+        cache = "public, max-age=31536000, immutable" if is_immutable else "no-cache"
+        return FileResponse(target, headers={"Cache-Control": cache})
 
     # ── 静态前端与挂载的开源小游戏 ──────────────────────────────────────
     assets = settings.web_dir / "assets"

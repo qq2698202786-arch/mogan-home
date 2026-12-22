@@ -131,7 +131,7 @@ def test_proxied_game_urls_probe_local_service_ports(client, clean_db, as_user, 
     assert items["mahjong"]["url"] == "/arcade/tabletop/?game=sichuan"
     assert items["doudizhu"]["url"] == "/arcade/tabletop/?game=doudizhu"
     assert items["guandan"]["url"] == "/arcade/tabletop/?game=guandan"
-    assert all(i["status"] == "online" for i in items.values())
+    assert all(i["status"] == "online" for k, i in items.items() if k != "liars-bar")
     # 麻将、斗地主与掼蛋是同一个服务，只探测一次
     assert sorted(seen) == [("127.0.0.1", 8091), ("127.0.0.1", 8092), ("127.0.0.1", 8093), ("127.0.0.1", 27016)]
 

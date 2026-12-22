@@ -17,6 +17,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from ..config import settings
 from ..security import require_user
 from ..services import sitecfg
+from ..services.liars_bar import hub as liars_bar_hub
 from ..services.voxel import hub as voxel_hub
 
 router = APIRouter(prefix="/api/games", tags=["games"])
@@ -94,6 +95,8 @@ async def list_games(request: Request, _user: dict = Depends(require_user)) -> d
     )
 
     voxel_online = voxel_hub.online_count()
+    liars_ready = (settings.data_dir / "games" / "liars-bar" / "index.html").is_file()
+    liars_online = liars_bar_hub.online_count()
     items = [
         {
             "id": "moganshan-voxel",
@@ -118,6 +121,27 @@ async def list_games(request: Request, _user: dict = Depends(require_user)) -> d
             "status_label": f"在线 · {voxel_online} 人在园区内" if voxel_online > 0 else "在线 · 实时联机",
             "upstream": "莫干山地信实验室实景 3D + Three.js (MIT)",
             "accent": "sky",
+        },
+        {
+            "id": "liars-bar",
+            "title": "骗子酒馆 · Liar's Bar",
+            "subtitle": "3D 第一人称心理博弈 · 真人联机 / AI 补位",
+            "category": "multiplayer",
+            "mode_label": "多人牌桌 · 2–4 人 + AI",
+            "description": "第一人称 3D 隐藏信息牌桌，轮流声明出牌、抓谎翻牌与左轮轮盘。直接绑定莫干地球之家账号建房开桌，空位由六位性格各异的 AI 角色补齐，也支持随时单人开玩。",
+            "url": "/games/liars-bar/",
+            "embeddable": True,
+            "status": "online" if liars_ready else "setup_required",
+            "status_label": (
+                f"在线 · {liars_online} 人在酒馆"
+                if liars_ready and liars_online > 0
+                else ("在线 · 联机 / 单人" if liars_ready else "待部署资源包")
+            ),
+            "upstream": "huhu2008/liars-bar (MIT)",
+            "setup_hint": (
+                "通过 deploy/liars-bar/build.sh 构建静态资源包并解压到 /data/games/liars-bar/ 后即可自动上线，无需重启服务。"
+            ),
+            "accent": "amber",
         },
         {
             "id": "mahjong",
