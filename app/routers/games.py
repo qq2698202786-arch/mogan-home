@@ -1,8 +1,8 @@
 """娱乐中心（#/games）：已挂载开源网页游戏目录与多人联机服务健康探测。
 
 设计原则：
-  · 静态单人经典游戏直接随 /games/<slug>/ 提供，零额外后端开销；
-  · 多人联机服务（麻将、斗地主与掼蛋 / Scribble.rs / TOSIOS / Web CS 1.6）作为宿主机/同网段独立服务挂载，
+  · 静态网页游戏直接随 /games/<slug>/ 提供；
+  · 多人联机服务（麻将、斗地主与掼蛋 / Web CS 1.6）作为宿主机/同网段独立服务挂载，
     接口通过极速并发 TCP 探测返回真实在线状态，未部署或待补资源包时优雅提示；
   · 仅向已登录成员开放，且支持管理台「站点设置 → 娱乐中心」实时开关。
 """
@@ -79,18 +79,12 @@ async def list_games(request: Request, _user: dict = Depends(require_user)) -> d
         return {"enabled": False, "items": []}
 
     cs_url, cs_host, cs_port = _resolve_service_url(request, settings.game_cs16_url, settings.game_cs16_port)
-    sc_url, sc_host, sc_port = _resolve_service_url(
-        request, settings.game_scribblers_url, settings.game_scribblers_port
-    )
-    to_url, to_host, to_port = _resolve_service_url(request, settings.game_tosios_url, settings.game_tosios_port)
     tt_url, tt_host, tt_port = _resolve_service_url(
         request, settings.game_tabletop_url, settings.game_tabletop_port
     )
 
-    cs_ok, sc_ok, to_ok, tt_ok = await asyncio.gather(
+    cs_ok, tt_ok = await asyncio.gather(
         _tcp_alive(cs_host, cs_port),
-        _tcp_alive(sc_host, sc_port),
-        _tcp_alive(to_host, to_port),
         _tcp_alive(tt_host, tt_port),
     )
 
@@ -203,76 +197,6 @@ async def list_games(request: Request, _user: dict = Depends(require_user)) -> d
                 "执行 ./start.sh 启动 :27016，此处将自动切换为在线状态。"
             ),
             "accent": "sky",
-        },
-        {
-            "id": "scribblers",
-            "title": "你画我猜 · Scribble.rs",
-            "subtitle": "多人实时涂鸦猜词大厅",
-            "category": "multiplayer",
-            "mode_label": "多人派对 · 2–16 人",
-            "description": "开源无广告 Skribbl.io，建房发链接即可开玩，支持自定义中文词库与手机/电脑混合联机。",
-            "url": sc_url,
-            "embeddable": True,
-            "status": "online" if sc_ok else "offline",
-            "status_label": "在线 · 实时联机" if sc_ok else "服务未启动",
-            "upstream": "scribble-rs/scribble.rs (BSD-3)",
-            "accent": "bamboo",
-        },
-        {
-            "id": "tosios",
-            "title": "TOSIOS · 像素枪战",
-            "subtitle": "多人实时 .io 俯视角射击",
-            "category": "multiplayer",
-            "mode_label": "多人竞技 · 死斗 / 团战",
-            "description": "快节奏多人 .io 射击游戏，支持 WASD + 鼠标瞄准及移动端摇杆，即开即打、零等待。",
-            "url": to_url,
-            "embeddable": True,
-            "status": "online" if to_ok else "offline",
-            "status_label": "在线 · 实时联机" if to_ok else "服务未启动",
-            "upstream": "halftheopposite/TOSIOS (MIT)",
-            "accent": "amber",
-        },
-        {
-            "id": "2048",
-            "title": "2048",
-            "subtitle": "经典数字合成益智",
-            "category": "solo",
-            "mode_label": "单人休闲 · 键盘 / 触屏",
-            "description": "原版开源 2048，方向键滑动合并方块，离线本地秒开，适合摸鱼五分钟。",
-            "url": "/games/2048/",
-            "embeddable": True,
-            "status": "online",
-            "status_label": "本地即玩",
-            "upstream": "gabrielecirulli/2048 (MIT)",
-            "accent": "sky",
-        },
-        {
-            "id": "tetris",
-            "title": "俄罗斯方块 · Tetris",
-            "subtitle": "极简高速经典方块",
-            "category": "solo",
-            "mode_label": "单人街机 · 方向键 / 空格",
-            "description": "轻量 Canvas 经典俄罗斯方块，零延迟响应，支持实时帧率与分数统计。",
-            "url": "/games/tetris/",
-            "embeddable": True,
-            "status": "online",
-            "status_label": "本地即玩",
-            "upstream": "jakesgordon/javascript-tetris (MIT)",
-            "accent": "bamboo",
-        },
-        {
-            "id": "hextris",
-            "title": "六边形消除 · Hextris",
-            "subtitle": "快节奏旋转三消街机",
-            "category": "solo",
-            "mode_label": "单人街机 · 左右方向键",
-            "description": "受俄罗斯方块启发的快节奏六边形色块消除游戏，考验手速与空间预判。",
-            "url": "/games/hextris/",
-            "embeddable": True,
-            "status": "online",
-            "status_label": "本地即玩",
-            "upstream": "Hextris/hextris (GPLv3)",
-            "accent": "clay",
         },
     ]
 

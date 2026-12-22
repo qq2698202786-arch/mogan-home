@@ -40,7 +40,6 @@
     <view class="filter-row">
       <view class="f-pill {{category==='all'?'active':''}}" data-cat="all" bindtap="setCategory">全部 ({{items.length}})</view>
       <view class="f-pill {{category==='multiplayer'?'active':''}}" data-cat="multiplayer" bindtap="setCategory">多人联机</view>
-      <view class="f-pill {{category==='single'?'active':''}}" data-cat="single" bindtap="setCategory">单人休闲</view>
     </view>
 
     <!-- 其余游戏网格 -->
