@@ -1,0 +1,1131 @@
+diff --git i/apps/web/src/App.tsx w/apps/web/src/App.tsx
+index 1917347..af2feba 100644
+--- i/apps/web/src/App.tsx
++++ w/apps/web/src/App.tsx
+@@ -10,6 +10,7 @@ import { RevealOverlay } from './components/RevealOverlay';
+ import { TimerRing } from './components/TimerRing';
+ import { handHitTargets } from './three/handLayout';
+ import { HUMAN_SEAT, TURN_MS, useGame } from './store';
++import { buildRoomInviteUrl } from './moganMp';
+ 
+ /** 3D 栈按需加载：选角页不背 three 的下载体积 */
+ const TableCanvas = lazy(() => import('./three/TableCanvas'));
+@@ -263,6 +264,11 @@ function TableScreen() {
+     desktop.addEventListener('change', closeOnDesktop);
+     return () => desktop.removeEventListener('change', closeOnDesktop);
+   }, [menuOpen]);
++  const onlineRoom = useGame((s) => s.onlineRoom);
++  const onlineSpectator = useGame((s) => s.onlineSpectator);
++  const moganUser = useGame((s) => s.moganUser);
++  const [inviteCopied, setInviteCopied] = useState(false);
++
+   const projected = useMemo(() => project(game, HUMAN_SEAT), [game]);
+   const challengeReveal = useGame(state => state.challengeReveal);
+   const view = useMemo(() => presentedTable(projected, challengeReveal), [projected, challengeReveal]);
+@@ -271,7 +277,7 @@ function TableScreen() {
+   const rawActions = legalActions(game, HUMAN_SEAT);
+   // 手牌打完等别人表态 —— 这段没有可做的操作
+   const waitingOthers = view.me.hand.length === 0 && view.phase === 'turn';
+-  const actions = inputLocked || waitingOthers
++  const actions = inputLocked || waitingOthers || onlineSpectator
+     ? { canPlay: false, canChallenge: false, canPass: false }
+     : rawActions;
+ 
+@@ -299,14 +305,34 @@ function TableScreen() {
+   // 声明只取玩家视图里的公开字段，选牌或撤回时仍对应桌上的同一手。
+   const claim = view.phase === 'turn' ? view.pendingPlay : null;
+   const claimName = claim?.seat === view.seat ? '你' : view.seats.find(seat => seat.seat === claim?.seat)?.name;
+-  const myTurn = game.phase === 'turn' && game.turnSeat === HUMAN_SEAT;
++  const myTurn = !onlineSpectator && game.phase === 'turn' && game.turnSeat === HUMAN_SEAT;
+   const me = characters[HUMAN_SEAT];
++  const isOnlineHost = Boolean(onlineRoom && moganUser && onlineRoom.hostUserId === moganUser.id);
+ 
+-  const hudActions = [
+-    { label: '回正', onClick: () => setViewReset((n) => n + 1) },
+-    { label: '重开', onClick: restart },
+-    { label: '换角色', onClick: backToSelect },
+-  ];
++  const copyRoomInvite = async () => {
++    if (!onlineRoom) return;
++    const url = buildRoomInviteUrl(onlineRoom.roomId);
++    try {
++      await navigator.clipboard.writeText(url);
++      setInviteCopied(true);
++      window.setTimeout(() => setInviteCopied(false), 1800);
++    } catch {
++      window.prompt('复制邀请链接：', url);
++    }
++  };
++
++  const hudActions = onlineRoom
++    ? [
++        { label: inviteCopied ? '✓ 已复制' : `房 #${onlineRoom.roomId}`, onClick: copyRoomInvite },
++        { label: '回正', onClick: () => setViewReset((n) => n + 1) },
++        ...(isOnlineHost ? [{ label: '再来一局', onClick: restart }] : []),
++        { label: '退出房间', onClick: backToSelect },
++      ]
++    : [
++        { label: '回正', onClick: () => setViewReset((n) => n + 1) },
++        { label: '重开', onClick: restart },
++        { label: '换角色', onClick: backToSelect },
++      ];
+ 
+   return (
+     <div className="relative h-[100dvh] w-full overflow-hidden bg-[#0b0603]">
+@@ -408,7 +434,7 @@ function TableScreen() {
+             </div>
+             {/* ≥sm：完整的一行浅灰小字 */}
+             <div className="hidden items-baseline gap-1 whitespace-nowrap text-[10px] leading-none text-amber-200/75 sm:flex">
+-              <span className="text-amber-100/80">{me?.name ?? '你'}</span>
++              <span className="text-amber-100/80">{onlineSpectator ? '观战中' : (view.me.name || me?.name || '你')}</span>
+               <span className="text-amber-200/90">·</span>
+               <span>第 {view.round} 轮</span>
+               <span className="text-amber-200/90">·</span>
+diff --git i/apps/web/src/components/CharacterSelect.tsx w/apps/web/src/components/CharacterSelect.tsx
+index f910541..0a8dc22 100644
+--- i/apps/web/src/components/CharacterSelect.tsx
++++ w/apps/web/src/components/CharacterSelect.tsx
+@@ -8,7 +8,9 @@ import { AudioLibrary } from './AudioLibrary';
+ import { SettingsPanel } from './SettingsPanel';
+ import { RulesPanel } from './RulesPanel';
+ import { PracticeTable } from './PracticeTable';
++import { OnlineLobby } from './OnlineLobby';
+ import { CHARACTERS, pickLineCue, type Character } from '../data/characters';
++import { readRoomParam } from '../moganMp';
+ import { MAX_PLAYERS, MIN_PLAYERS, clearSave, loadSave, useGame } from '../store';
+ // 预览与牌桌各自按需加载，让选角交互先于 WebGL 可用。
+ // 由 Vite 为模型头像生成内容指纹，更新后浏览器会请求对应的新图片。
+@@ -78,7 +80,22 @@ export function CharacterSelect() {
+   const [saveError, setSaveError] = useState<string | null>(null);
+   const [ostOpen, setOstOpen] = useState(false);
+   const [practiceOpen, setPracticeOpen] = useState(false);
++  const [lobbyOpen, setLobbyOpen] = useState(false);
+   const setPlayerCount = useGame((s) => s.setPlayerCount);
++  const onlineRoom = useGame((s) => s.onlineRoom);
++  const joinOnlineRoom = useGame((s) => s.joinOnlineRoom);
++
++  useEffect(() => {
++    const code = readRoomParam();
++    if (code) {
++      setLobbyOpen(true);
++      joinOnlineRoom(code, picked);
++    }
++  }, []);
++
++  useEffect(() => {
++    if (onlineRoom && onlineRoom.status === 'lobby') setLobbyOpen(true);
++  }, [onlineRoom]);
+ 
+   // 选角页一进来就把音效塞进 HTTP 缓存，避免第一次发牌/开枪时因为下载而延迟
+   useEffect(() => {
+@@ -139,6 +156,13 @@ export function CharacterSelect() {
+ 
+         {practiceOpen && <PracticeTable onClose={() => setPracticeOpen(false)} />}
+         {ostOpen && <AudioLibrary onClose={() => setOstOpen(false)} />}
++        {lobbyOpen && (
++          <OnlineLobby
++            pickedCharacterId={pickedCharacter.id}
++            defaultPlayerCount={playerCount}
++            onClose={() => setLobbyOpen(false)}
++          />
++        )}
+ 
+         <main className="roster-layout">
+           <section className="roster-list" aria-label="选择角色">
+@@ -256,7 +280,14 @@ export function CharacterSelect() {
+                   </p>
+                 </div>
+ 
+-                <button type="button" className="mt-3 w-full rounded-lg border border-brass-500/45 bg-brass-500/10 py-2 text-sm text-brass-300" onClick={() => { voice.stop(); setPracticeOpen(true); }}>
++                <button
++                  type="button"
++                  className="mt-3 w-full rounded-lg border border-emerald-500/45 bg-emerald-950/35 py-2 text-sm font-medium text-emerald-200 transition-colors hover:bg-emerald-900/45"
++                  onClick={() => { voice.stop(); setLobbyOpen(true); }}
++                >
++                  联机酒馆 · 莫干好友房
++                </button>
++                <button type="button" className="mt-2 w-full rounded-lg border border-brass-500/45 bg-brass-500/10 py-2 text-sm text-brass-300" onClick={() => { voice.stop(); setPracticeOpen(true); }}>
+                   两分钟练习桌
+                 </button>
+                 <RulesPanel />
+@@ -316,13 +347,22 @@ export function CharacterSelect() {
+       {/* 手机入座和续局按钮常驻底部，执行与桌面相同的操作。 */}
+       <div className="roster-dock">
+         {saveError && <p role="alert">{saveError}</p>}
+-        <button
+-          type="button"
+-          className="btn-brass w-full py-2.5 text-[14px]"
+-          onClick={hasSave ? continueGame : () => chooseCharacter(pickedCharacter.id, playerCount)}
+-        >
+-          {hasSave ? `接着打这一局 · ${pickedCharacter.name}` : `以「${pickedCharacter.name}」入座 · ${playerCount} 人`}
+-        </button>
++        <div className="flex gap-2">
++          <button
++            type="button"
++            className="rounded-xl border border-emerald-500/45 bg-emerald-950/60 px-3.5 py-2.5 text-[13px] font-medium text-emerald-200"
++            onClick={() => { voice.stop(); setLobbyOpen(true); }}
++          >
++            联机好友房
++          </button>
++          <button
++            type="button"
++            className="btn-brass flex-1 py-2.5 text-[14px]"
++            onClick={hasSave ? continueGame : () => chooseCharacter(pickedCharacter.id, playerCount)}
++          >
++            {hasSave ? `接着打这一局 · ${pickedCharacter.name}` : `单人入座 · ${pickedCharacter.name}`}
++          </button>
++        </div>
+       </div>
+     </div>
+   );
+diff --git i/apps/web/src/components/OnlineLobby.tsx w/apps/web/src/components/OnlineLobby.tsx
+new file mode 100644
+index 0000000..94305d1
+--- /dev/null
++++ w/apps/web/src/components/OnlineLobby.tsx
+@@ -0,0 +1,403 @@
++import { useEffect, useState } from 'react';
++import { CHARACTERS, findCharacter } from '../data/characters';
++import { buildRoomInviteUrl, fetchOnlineRooms, type RoomSummary } from '../moganMp';
++import { MAX_PLAYERS, MIN_PLAYERS, useGame } from '../store';
++
++export function OnlineLobby({
++  pickedCharacterId,
++  defaultPlayerCount,
++  onClose,
++}: {
++  pickedCharacterId: string;
++  defaultPlayerCount: number;
++  onClose: () => void;
++}) {
++  const moganUser = useGame((s) => s.moganUser);
++  const loadMoganUser = useGame((s) => s.loadMoganUser);
++  const onlineRoom = useGame((s) => s.onlineRoom);
++  const onlineConnected = useGame((s) => s.onlineConnected);
++  const onlineError = useGame((s) => s.onlineError);
++  const createOnlineRoom = useGame((s) => s.createOnlineRoom);
++  const joinOnlineRoom = useGame((s) => s.joinOnlineRoom);
++  const pickOnlineCharacter = useGame((s) => s.pickOnlineCharacter);
++  const setOnlineMaxPlayers = useGame((s) => s.setOnlineMaxPlayers);
++  const startOnlineGame = useGame((s) => s.startOnlineGame);
++  const leaveOnlineRoom = useGame((s) => s.leaveOnlineRoom);
++
++  const [rooms, setRooms] = useState<RoomSummary[]>([]);
++  const [loadingRooms, setLoadingRooms] = useState(false);
++  const [joinCode, setJoinCode] = useState('');
++  const [maxSeats, setMaxSeats] = useState(defaultPlayerCount);
++  const [copied, setCopied] = useState(false);
++  const [localErr, setLocalErr] = useState<string | null>(null);
++  const [busy, setBusy] = useState(false);
++
++  const refreshRooms = async () => {
++    setLoadingRooms(true);
++    try {
++      setRooms(await fetchOnlineRooms());
++      setLocalErr(null);
++    } catch (err) {
++      setLocalErr(err instanceof Error ? err.message : '加载房间失败');
++    } finally {
++      setLoadingRooms(false);
++    }
++  };
++
++  useEffect(() => {
++    void loadMoganUser().then((u) => {
++      if (u && !onlineRoom) void refreshRooms();
++    });
++  }, []);
++
++  useEffect(() => {
++    if (onlineRoom) return;
++    const timer = window.setInterval(() => {
++      if (useGame.getState().moganUser && !useGame.getState().onlineRoom) {
++        void refreshRooms();
++      }
++    }, 5000);
++    return () => window.clearInterval(timer);
++  }, [onlineRoom]);
++
++  const handleCreate = async () => {
++    setBusy(true);
++    setLocalErr(null);
++    try {
++      await createOnlineRoom(pickedCharacterId, maxSeats);
++    } catch (err) {
++      setLocalErr(err instanceof Error ? err.message : '建房失败');
++    } finally {
++      setBusy(false);
++    }
++  };
++
++  const handleJoin = (code: string) => {
++    const clean = code.trim().toUpperCase();
++    if (!clean) {
++      setLocalErr('请输入房间号');
++      return;
++    }
++    setLocalErr(null);
++    joinOnlineRoom(clean, pickedCharacterId);
++  };
++
++  const handleCopyInvite = async () => {
++    if (!onlineRoom) return;
++    const url = buildRoomInviteUrl(onlineRoom.roomId);
++    try {
++      await navigator.clipboard.writeText(url);
++      setCopied(true);
++      window.setTimeout(() => setCopied(false), 2000);
++    } catch {
++      window.prompt('复制邀请链接发给同事：', url);
++    }
++  };
++
++  const isHost = Boolean(onlineRoom && moganUser && onlineRoom.hostUserId === moganUser.id);
++  const myMember = onlineRoom?.members.find((m) => moganUser && m.userId === moganUser.id);
++  const errBanner = localErr || onlineError;
++
++  return (
++    <div
++      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
++      role="dialog"
++      aria-modal="true"
++      aria-label="联机酒馆大厅"
++    >
++      <div className="flex max-h-[88vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-brass-500/40 bg-[#140c07] text-amber-100 shadow-2xl">
++        <div className="flex items-center justify-between border-b border-amber-900/50 px-5 py-3.5">
++          <div>
++            <h2 className="text-base font-semibold tracking-wide text-brass-300">联机酒馆 · 莫干地球好友房</h2>
++            <p className="mt-0.5 text-[11px] text-amber-200/55">
++              {moganUser
++                ? `当前身份：${moganUser.display_name} (@${moganUser.username})`
++                : '请先在莫干地球之家登录，即可与同事联机开桌'}
++            </p>
++          </div>
++          <button
++            type="button"
++            onClick={() => {
++              if (onlineRoom && onlineRoom.status === 'lobby') leaveOnlineRoom();
++              onClose();
++            }}
++            className="grid h-8 w-8 place-items-center rounded-lg border border-amber-900/50 text-amber-200/70 hover:bg-white/5 hover:text-amber-100"
++            aria-label="关闭"
++          >
++            ×
++          </button>
++        </div>
++
++        <div className="flex-1 space-y-4 overflow-y-auto p-5">
++          {errBanner && (
++            <div className="rounded-lg border border-red-500/40 bg-red-950/45 px-3 py-2 text-xs text-red-200">
++              {errBanner}
++            </div>
++          )}
++
++          {!moganUser ? (
++            <div className="rounded-xl border border-amber-900/50 bg-black/30 p-4 text-center text-xs text-amber-200/75">
++              当前未检测到莫干地球之家登录态。请回到门户首页登录后再创建或加入联机房间（单人 AI 模式随时可玩）。
++            </div>
++          ) : onlineRoom ? (
++            /* ── 已在房间大厅内 ── */
++            <div className="space-y-4">
++              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-brass-500/35 bg-brass-500/10 px-4 py-3">
++                <div>
++                  <div className="text-[10px] uppercase tracking-widest text-amber-200/55">房间号</div>
++                  <div className="font-mono text-2xl font-bold tracking-[0.18em] text-brass-300">
++                    {onlineRoom.roomId}
++                  </div>
++                </div>
++                <div className="flex items-center gap-2">
++                  <span className="rounded-full border border-emerald-500/40 bg-emerald-950/60 px-2.5 py-1 text-[11px] text-emerald-300">
++                    {onlineConnected ? '● 已连线' : '连接中…'}
++                  </span>
++                  <button
++                    type="button"
++                    onClick={handleCopyInvite}
++                    className="rounded-lg border border-brass-500/50 bg-brass-500/20 px-3 py-1.5 text-xs font-medium text-brass-200 hover:bg-brass-500/30"
++                  >
++                    {copied ? '✓ 已复制链接' : '复制邀请链接'}
++                  </button>
++                </div>
++              </div>
++
++              <div>
++                <div className="mb-2 flex items-center justify-between text-xs text-amber-200/65">
++                  <span>
++                    入座成员（{onlineRoom.members.length} / {onlineRoom.maxPlayers}）
++                  </span>
++                  {isHost && (
++                    <div className="flex items-center gap-1">
++                      <span className="text-[11px] text-amber-200/50">桌位：</span>
++                      {[2, 3, 4].map((n) => (
++                        <button
++                          key={n}
++                          type="button"
++                          disabled={n < onlineRoom.members.length}
++                          onClick={() => setOnlineMaxPlayers(n)}
++                          className={`rounded px-2 py-0.5 text-[11px] ${
++                            onlineRoom.maxPlayers === n
++                              ? 'bg-brass-500 font-semibold text-[#1d1006]'
++                              : 'border border-amber-900/60 bg-black/30 text-amber-200/70 disabled:opacity-35'
++                          }`}
++                        >
++                          {n}人
++                        </button>
++                      ))}
++                    </div>
++                  )}
++                </div>
++
++                <div className="space-y-2">
++                  {onlineRoom.members.map((m) => {
++                    const ch = findCharacter(m.characterId);
++                    return (
++                      <div
++                        key={m.userId}
++                        className="flex items-center justify-between rounded-xl border border-amber-900/45 bg-black/35 px-3.5 py-2.5"
++                      >
++                        <div className="flex items-center gap-2.5">
++                          <span
++                            className={`h-2 w-2 rounded-full ${m.connected ? 'bg-emerald-400' : 'bg-amber-700'}`}
++                          />
++                          <div>
++                            <div className="flex items-center gap-1.5 text-sm font-medium text-amber-100">
++                              <span>{m.displayName}</span>
++                              {m.isHost && (
++                                <span className="rounded bg-brass-500/25 px-1.5 py-0.5 text-[10px] text-brass-300">
++                                  房主
++                                </span>
++                              )}
++                              {moganUser.id === m.userId && (
++                                <span className="text-[10px] text-amber-300/60">(你)</span>
++                              )}
++                            </div>
++                            <div className="text-[11px] text-amber-200/55">
++                              角色：{ch.name} · {ch.personality.label}
++                            </div>
++                          </div>
++                        </div>
++                        <span className="text-[11px] text-amber-200/45">@{m.username}</span>
++                      </div>
++                    );
++                  })}
++
++                  {Array.from({ length: Math.max(0, onlineRoom.maxPlayers - onlineRoom.members.length) }).map((_, i) => (
++                    <div
++                      key={`ai-${i}`}
++                      className="flex items-center justify-between rounded-xl border border-dashed border-amber-900/40 bg-black/15 px-3.5 py-2 text-xs text-amber-200/40"
++                    >
++                      <span>空位 · 开桌时由 AI 角色自动补齐</span>
++                      <span>BOT</span>
++                    </div>
++                  ))}
++                </div>
++              </div>
++
++              <div>
++                <div className="mb-1.5 text-[11px] text-amber-200/55">切换你的出战角色</div>
++                <div className="grid grid-cols-3 gap-1.5">
++                  {CHARACTERS.map((c) => {
++                    const active = myMember?.characterId === c.id;
++                    return (
++                      <button
++                        key={c.id}
++                        type="button"
++                        onClick={() => pickOnlineCharacter(c.id)}
++                        className={`rounded-lg border px-2 py-1.5 text-left text-xs transition-colors ${
++                          active
++                            ? 'border-brass-400 bg-brass-500/20 text-brass-200'
++                            : 'border-amber-900/45 bg-black/25 text-amber-100/70 hover:border-amber-700/70'
++                        }`}
++                      >
++                        <div className="truncate font-medium">{c.name}</div>
++                        <div className="truncate text-[10px] opacity-60">{c.personality.label}</div>
++                      </button>
++                    );
++                  })}
++                </div>
++              </div>
++            </div>
++          ) : (
++            /* ── 尚未进入房间：建房 / 加入 / 列表 ── */
++            <div className="space-y-4">
++              <div className="rounded-xl border border-brass-500/30 bg-black/35 p-4">
++                <div className="mb-2.5 flex items-center justify-between">
++                  <span className="text-sm font-medium text-brass-300">创建新牌桌</span>
++                  <span className="text-[11px] text-amber-200/55">
++                    角色：{findCharacter(pickedCharacterId).name}
++                  </span>
++                </div>
++                <div className="mb-3 grid grid-cols-3 gap-1.5">
++                  {Array.from({ length: MAX_PLAYERS - MIN_PLAYERS + 1 }).map((_, idx) => {
++                    const n = MIN_PLAYERS + idx;
++                    return (
++                      <button
++                        key={n}
++                        type="button"
++                        onClick={() => setMaxSeats(n)}
++                        className={`rounded-lg py-1.5 text-xs ${
++                          maxSeats === n
++                            ? 'bg-brass-500 font-semibold text-[#1d1006]'
++                            : 'border border-amber-900/50 bg-black/25 text-amber-100/75'
++                        }`}
++                      >
++                        {n} 人桌
++                      </button>
++                    );
++                  })}
++                </div>
++                <button
++                  type="button"
++                  disabled={busy}
++                  onClick={handleCreate}
++                  className="btn-brass w-full py-2 text-sm disabled:opacity-50"
++                >
++                  {busy ? '建房中…' : `创建 ${maxSeats} 人好友房`}
++                </button>
++              </div>
++
++              <div className="rounded-xl border border-amber-900/45 bg-black/30 p-4">
++                <div className="mb-2 text-xs font-medium text-amber-200/75">通过房间号加入</div>
++                <div className="flex gap-2">
++                  <input
++                    value={joinCode}
++                    onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
++                    onKeyDown={(e) => {
++                      if (e.key === 'Enter') handleJoin(joinCode);
++                    }}
++                    placeholder="输入 6 位房间码（如 K7M3P9）"
++                    maxLength={10}
++                    className="flex-1 rounded-lg border border-amber-900/60 bg-black/45 px-3 py-2 font-mono text-sm tracking-wider text-amber-100 outline-none focus:border-brass-400"
++                  />
++                  <button
++                    type="button"
++                    onClick={() => handleJoin(joinCode)}
++                    className="rounded-lg border border-brass-500/50 bg-brass-500/20 px-4 py-2 text-xs font-semibold text-brass-200 hover:bg-brass-500/30"
++                  >
++                    加入
++                  </button>
++                </div>
++              </div>
++
++              <div>
++                <div className="mb-2 flex items-center justify-between text-xs text-amber-200/65">
++                  <span>正在营业的酒馆（{rooms.length}）</span>
++                  <button
++                    type="button"
++                    onClick={() => void refreshRooms()}
++                    className="text-[11px] text-brass-300 hover:underline"
++                  >
++                    {loadingRooms ? '刷新中…' : '刷新'}
++                  </button>
++                </div>
++                {rooms.length === 0 ? (
++                  <div className="rounded-xl border border-amber-900/35 bg-black/20 px-4 py-5 text-center text-xs text-amber-200/45">
++                    暂时没有开放房间，点击上方创建一个并把邀请链接发给同事吧。
++                  </div>
++                ) : (
++                  <div className="space-y-2">
++                    {rooms.map((r) => (
++                      <div
++                        key={r.roomId}
++                        className="flex items-center justify-between rounded-xl border border-amber-900/45 bg-black/35 px-3.5 py-2.5"
++                      >
++                        <div>
++                          <div className="flex items-center gap-2 text-sm font-medium text-amber-100">
++                            <span className="font-mono text-brass-300">#{r.roomId}</span>
++                            <span>{r.hostName} 的牌桌</span>
++                          </div>
++                          <div className="mt-0.5 text-[11px] text-amber-200/55">
++                            {r.humanCount}/{r.maxPlayers} 真人 ·{' '}
++                            {r.status === 'lobby' ? '等待开桌' : `对局中（第 ${r.round} 轮）`}
++                          </div>
++                        </div>
++                        <button
++                          type="button"
++                          onClick={() => handleJoin(r.roomId)}
++                          className="rounded-lg border border-brass-500/45 bg-brass-500/15 px-3 py-1.5 text-xs font-medium text-brass-200 hover:bg-brass-500/25"
++                        >
++                          {r.status === 'lobby' ? '入座' : '重连 / 观战'}
++                        </button>
++                      </div>
++                    ))}
++                  </div>
++                )}
++              </div>
++            </div>
++          )}
++        </div>
++
++        {onlineRoom && (
++          <div className="flex items-center justify-between gap-2 border-t border-amber-900/50 bg-[#0d0805] px-5 py-3">
++            <button
++              type="button"
++              onClick={() => {
++                leaveOnlineRoom();
++                onClose();
++              }}
++              className="rounded-lg border border-amber-900/60 px-3.5 py-2 text-xs text-amber-200/70 hover:border-red-800/70 hover:text-red-300"
++            >
++              退出房间
++            </button>
++            {isHost ? (
++              <button
++                type="button"
++                onClick={startOnlineGame}
++                className="btn-brass flex-1 py-2 text-sm"
++              >
++                开始对局（{onlineRoom.members.length} 真人 + {Math.max(0, onlineRoom.maxPlayers - onlineRoom.members.length)} AI）
++              </button>
++            ) : (
++              <div className="flex-1 text-right text-xs text-amber-200/65">
++                等待房主开始对局…
++              </div>
++            )}
++          </div>
++        )}
++      </div>
++    </div>
++  );
++}
+diff --git i/apps/web/src/moganMp.ts w/apps/web/src/moganMp.ts
+new file mode 100644
+index 0000000..f6f1045
+--- /dev/null
++++ w/apps/web/src/moganMp.ts
+@@ -0,0 +1,199 @@
++/** Mogan Home 多人联机客户端（复用门户登录态 Cookie / ?token=，强绑定 Mogan Home 成员 ID）。 */
++
++export interface MoganUser {
++  id: number;
++  username: string;
++  display_name: string;
++  role: string;
++}
++
++export interface RoomSummary {
++  roomId: string;
++  status: 'lobby' | 'playing';
++  hostName: string;
++  humanCount: number;
++  onlineCount: number;
++  maxPlayers: number;
++  round: number;
++}
++
++export interface RoomMember {
++  userId: number;
++  username: string;
++  displayName: string;
++  characterId: string;
++  connected: boolean;
++  isHost: boolean;
++}
++
++export interface RoomLobby {
++  roomId: string;
++  hostUserId: number;
++  maxPlayers: number;
++  status: 'lobby' | 'playing';
++  members: RoomMember[];
++}
++
++export interface SeatMeta {
++  seat: number;
++  characterId: string;
++  displayName: string;
++  userId: number | null;
++  isBot: boolean;
++  connected: boolean;
++}
++
++export type ServerMessage =
++  | { t: 'LOBBY'; room: RoomLobby }
++  | {
++      t: 'STATE';
++      room: RoomLobby;
++      matchId: string;
++      viewerSeat: number;
++      spectator: boolean;
++      characters: string[];
++      seatMeta: SeatMeta[];
++      game: unknown;
++      events: unknown[];
++      isUpdate: boolean;
++      lastCmd: string | null;
++    }
++  | { t: 'ERROR'; error: string };
++
++export async function fetchMoganUser(): Promise<MoganUser | null> {
++  try {
++    const res = await fetch('/api/auth/me', { credentials: 'same-origin' });
++    if (!res.ok) return null;
++    const data = await res.json();
++    return data && typeof data.id === 'number' ? data : null;
++  } catch {
++    return null;
++  }
++}
++
++export async function fetchOnlineRooms(): Promise<RoomSummary[]> {
++  const res = await fetch('/api/liars-bar/rooms', { credentials: 'same-origin' });
++  if (!res.ok) throw new Error(res.status === 401 ? '请先登录莫干地球之家' : `加载房间失败 (${res.status})`);
++  const data = await res.json();
++  return Array.isArray(data?.rooms) ? data.rooms : [];
++}
++
++export async function createOnlineRoomApi(maxPlayers: number, characterId: string): Promise<RoomLobby> {
++  const res = await fetch('/api/liars-bar/rooms', {
++    method: 'POST',
++    credentials: 'same-origin',
++    headers: { 'Content-Type': 'application/json' },
++    body: JSON.stringify({ max_players: maxPlayers, character_id: characterId }),
++  });
++  if (!res.ok) {
++    const body = await res.json().catch(() => null);
++    throw new Error(body?.detail || `建房失败 (${res.status})`);
++  }
++  const data = await res.json();
++  return data.room as RoomLobby;
++}
++
++export function buildRoomInviteUrl(roomId: string): string {
++  const base = `${window.location.origin}${window.location.pathname}`;
++  return `${base}?room=${encodeURIComponent(roomId)}`;
++}
++
++export function readRoomParam(): string | null {
++  if (typeof window === 'undefined') return null;
++  const raw = new URLSearchParams(window.location.search).get('room');
++  const clean = (raw || '').trim().toUpperCase();
++  return clean.length >= 4 && clean.length <= 12 ? clean : null;
++}
++
++export function clearRoomParam(): void {
++  if (typeof window === 'undefined') return;
++  try {
++    const url = new URL(window.location.href);
++    if (url.searchParams.has('room')) {
++      url.searchParams.delete('room');
++      window.history.replaceState(null, '', url.pathname + url.search + url.hash);
++    }
++  } catch {
++    /* ignore */
++  }
++}
++
++export function setRoomParam(roomId: string): void {
++  if (typeof window === 'undefined') return;
++  try {
++    const url = new URL(window.location.href);
++    url.searchParams.set('room', roomId);
++    window.history.replaceState(null, '', url.pathname + url.search + url.hash);
++  } catch {
++    /* ignore */
++  }
++}
++
++export interface RoomConnection {
++  send: (payload: Record<string, unknown>) => void;
++  close: (explicitLeave?: boolean) => void;
++}
++
++export function connectRoomSocket(
++  roomId: string,
++  characterId: string,
++  handlers: {
++    onOpen: () => void;
++    onMessage: (msg: ServerMessage) => void;
++    onClose: (reason: string) => void;
++  },
++): RoomConnection {
++  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
++  const token = new URLSearchParams(window.location.search).get('token');
++  const qs = new URLSearchParams({ char: characterId });
++  if (token) qs.set('token', token);
++  const url = `${proto}//${window.location.host}/ws/liars-bar/${encodeURIComponent(roomId)}?${qs.toString()}`;
++  const ws = new WebSocket(url);
++  let closed = false;
++
++  ws.onopen = () => {
++    if (!closed) handlers.onOpen();
++  };
++  ws.onmessage = (evt) => {
++    if (closed) return;
++    try {
++      const parsed = JSON.parse(String(evt.data)) as ServerMessage;
++      handlers.onMessage(parsed);
++    } catch {
++      /* ignore */
++    }
++  };
++  ws.onclose = (evt) => {
++    if (!closed) {
++      closed = true;
++      handlers.onClose(evt.reason || (evt.code === 4401 ? '请先登录莫干地球之家' : '连接已断开'));
++    }
++  };
++  ws.onerror = () => {
++    /* onclose handles cleanup */
++  };
++
++  return {
++    send(payload) {
++      if (ws.readyState === WebSocket.OPEN) {
++        ws.send(JSON.stringify(payload));
++      }
++    },
++    close(explicitLeave = false) {
++      if (closed) return;
++      closed = true;
++      if (explicitLeave && ws.readyState === WebSocket.OPEN) {
++        try {
++          ws.send(JSON.stringify({ t: 'LEAVE' }));
++        } catch {
++          /* ignore */
++        }
++      }
++      try {
++        ws.close();
++      } catch {
++        /* ignore */
++      }
++    },
++  };
++}
+diff --git i/apps/web/src/store.ts w/apps/web/src/store.ts
+index 9099498..3428b86 100644
+--- i/apps/web/src/store.ts
++++ w/apps/web/src/store.ts
+@@ -17,6 +17,18 @@ import { CHARACTERS, findAudioFor, findCharacter, pickLine, pickLineCue, type Ch
+ import { NARRATOR_CUES, REVEAL_CUES, rankCue, roundCue, winnerCue } from './data/narrator';
+ import { NARRATOR, setVoiceMasterVolume, voice, type Speaker } from './audio/voice';
+ import { setMasterVolume, sfx, startAmbience, stopAmbience } from './audio/sfx';
++import {
++  clearRoomParam,
++  connectRoomSocket,
++  createOnlineRoomApi,
++  fetchMoganUser,
++  setRoomParam,
++  type MoganUser,
++  type RoomConnection,
++  type RoomLobby,
++  type SeatMeta,
++  type ServerMessage,
++} from './moganMp';
+ 
+ import { firstMismatch, FLIP_DURATION_MS, FLIP_INTERVAL_MS, type ChallengeReveal } from './data/challengeReveal';
+ 
+@@ -45,8 +57,9 @@ function newMatchId(): string {
+   return globalThis.crypto?.randomUUID?.() ?? `table-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+ }
+ 
+-/** 本轮真人刚出局且仍有机器人在场，暂停自动续轮，让玩家选择去留。 */
++/** 本轮真人刚出局且仍有机器人在场，暂停自动续轮，让玩家选择去留。联机模式不暂停全桌。 */
+ export function awaitingSpectatorChoice(game: Pick<GameState, 'phase' | 'lastReveal'>): boolean {
++  if (useGame.getState().onlineRoom) return false;
+   return game.phase === 'round_end' && game.lastReveal?.punishedSeat === HUMAN_SEAT && game.lastReveal.died;
+ }
+ 
+@@ -589,6 +602,14 @@ interface Store {
+   inputLocked: boolean;
+   voiceOn: boolean;
+ 
++  /** Mogan Home 联机状态（onlineRoom === null 即单人 AI 模式） */
++  moganUser: MoganUser | null;
++  onlineRoom: RoomLobby | null;
++  onlineSeatMeta: SeatMeta[];
++  onlineSpectator: boolean;
++  onlineConnected: boolean;
++  onlineError: string | null;
++
+   view: () => PlayerView;
+   dispatch: (cmd: Command) => void;
+   toggleCard: (id: string) => void;
+@@ -603,8 +624,18 @@ interface Store {
+   setPlayerCount: (n: number) => void;
+   backToSelect: () => void;
+   toggleVoice: () => void;
++
++  loadMoganUser: () => Promise<MoganUser | null>;
++  createOnlineRoom: (characterId: string, playerCount: number) => Promise<void>;
++  joinOnlineRoom: (roomId: string, characterId: string) => void;
++  pickOnlineCharacter: (characterId: string) => void;
++  setOnlineMaxPlayers: (n: number) => void;
++  startOnlineGame: () => void;
++  leaveOnlineRoom: () => void;
+ }
+ 
++let roomConn: RoomConnection | null = null;
++
+ /**
+  * 世代号：每次 clearTimers（重开/换角色/回选角）自增。
+  * 旧局的事件链每 await 一步就比对一次，过期立即退出 ——
+@@ -723,9 +754,31 @@ export const useGame = create<Store>((set, get) => ({
+   inputLocked: false,
+   voiceOn: INITIAL_VOICE_ENABLED,
+ 
++  moganUser: null,
++  onlineRoom: null,
++  onlineSeatMeta: [],
++  onlineSpectator: false,
++  onlineConnected: false,
++  onlineError: null,
++
+   view: () => project(get().game, HUMAN_SEAT),
+ 
+   dispatch: (cmd) => {
++    const curState = get();
++    if (curState.onlineRoom && roomConn) {
++      if (curState.onlineSpectator) return;
++      if (cmd.t === 'PLAY') {
++        roomConn.send({ t: 'PLAY', cardIds: cmd.cardIds });
++      } else if (cmd.t === 'CHALLENGE') {
++        roomConn.send({ t: 'CHALLENGE' });
++      } else if (cmd.t === 'PASS') {
++        roomConn.send({ t: 'PASS' });
++      } else if (cmd.t === 'NEXT_ROUND') {
++        roomConn.send({ t: 'NEXT_ROUND' });
++      }
++      set({ inputLocked: true, selected: [], error: null });
++      return;
++    }
+     const result = applyCommand(get().game, cmd);
+     if (result.error) {
+       // 非法命令不该打断正在播的演出：只报错，不动定时器和事件链
+@@ -850,6 +903,11 @@ export const useGame = create<Store>((set, get) => ({
+   },
+ 
+   restart: () => {
++    const st = get();
++    if (st.onlineRoom && roomConn) {
++      roomConn.send({ t: 'REMATCH' });
++      return;
++    }
+     clearTimers();
+     lastRound = -1;
+     const match = buildMatch(get().characterId, get().playerCount);
+@@ -944,24 +1002,185 @@ export const useGame = create<Store>((set, get) => ({
+   },
+ 
+   backToSelect: () => {
++    const st = get();
++    if (st.onlineRoom || roomConn) {
++      roomConn?.close(true);
++      roomConn = null;
++      clearRoomParam();
++    }
+     clearTimers();
+     lastRound = -1;
+     stopAmbience();
+     // revealAt 残留 = 新局 inReveal 恒真 = 手牌整层不渲染（审计发现的两个入口之一）
+     set({
+       screen: 'select',
++      onlineRoom: null,
++      onlineSeatMeta: [],
++      onlineSpectator: false,
++      onlineConnected: false,
++      onlineError: null,
+       challengeReveal: null,
+       deadline: null,
+       thinkingSeat: null,
+       tenseSeat: null,
+       inputLocked: false,
+       revealAt: null,
+-          shotSeat: null,
++      shotSeat: null,
+       collectHand: 0,
+     });
+     clearSave();
+   },
+ 
++  loadMoganUser: async () => {
++    const u = await fetchMoganUser();
++    set({ moganUser: u });
++    return u;
++  },
++
++  createOnlineRoom: async (characterId, playerCount) => {
++    const room = await createOnlineRoomApi(playerCount, characterId);
++    get().joinOnlineRoom(room.roomId, characterId);
++  },
++
++  joinOnlineRoom: (roomId, characterId) => {
++    const rid = roomId.trim().toUpperCase();
++    if (!rid) return;
++    roomConn?.close(false);
++    roomConn = null;
++    setRoomParam(rid);
++    set({ onlineError: null, onlineConnected: false, characterId });
++
++    const onServerMsg = (msg: ServerMessage) => {
++      if (msg.t === 'ERROR') {
++        set({ onlineError: msg.error, error: msg.error, inputLocked: false });
++        return;
++      }
++      if (msg.t === 'LOBBY') {
++        const wasPlaying = get().screen === 'table';
++        if (wasPlaying) {
++          clearTimers();
++          stopAmbience();
++        }
++        set({
++          onlineRoom: msg.room,
++          onlineError: null,
++          screen: 'select',
++          ...(wasPlaying ? IDLE_UI : {}),
++        });
++        return;
++      }
++      if (msg.t === 'STATE') {
++        const prev = get();
++        const remoteGame = msg.game as GameState;
++        const remoteEvents = (msg.events ?? []) as GameEvent[];
++        const chars = (msg.characters || []).map((cid, idx) => {
++          const base = findCharacter(cid);
++          const meta = msg.seatMeta?.[idx];
++          return meta?.displayName ? { ...base, name: meta.displayName } : base;
++        });
++        const isFirstEnter = prev.screen !== 'table' || prev.matchId !== msg.matchId;
++
++        clearTimers();
++        if (isFirstEnter) {
++          lastRound = -1;
++          startAmbience();
++        }
++
++        const isChallenge = msg.isUpdate && msg.lastCmd === 'CHALLENGE';
++        const nextMine =
++          !msg.spectator && remoteGame.phase === 'turn' && remoteGame.turnSeat === HUMAN_SEAT;
++
++        set({
++          ...(isFirstEnter ? IDLE_UI : {}),
++          screen: 'table',
++          onlineRoom: msg.room,
++          onlineSeatMeta: msg.seatMeta || [],
++          onlineSpectator: Boolean(msg.spectator),
++          onlineError: null,
++          matchId: msg.matchId,
++          characterId: msg.characters?.[0] || prev.characterId,
++          playerCount: remoteGame.players.length,
++          characters: chars,
++          game: remoteGame,
++          awaitingCardFlip: isChallenge,
++          challengeReveal: isChallenge
++            ? {
++                before: project(prev.game, HUMAN_SEAT),
++                startedAt: null,
++                turned: 0,
++                reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
++              }
++            : null,
++          selected: [],
++          error: null,
++          thinkingSeat: null,
++          deadline: null,
++          inputLocked: nextMine,
++          ...(msg.lastCmd === 'NEXT_ROUND' ? { collectHand: prev.collectHand + 1 } : {}),
++        });
++
++        (window as unknown as { __GAME__?: unknown }).__GAME__ = remoteGame;
++
++        if (isFirstEnter) {
++          voice.speakAudio(NARRATOR_CUES.seat.text, NARRATOR, NARRATOR_CUES.seat.audio);
++          later(() => {
++            useGame.setState((s) => ({ dealSignal: s.dealSignal + 1 }));
++          }, 1200 / SPEED);
++          scheduleOnline();
++        } else {
++          if (msg.lastCmd === 'NEXT_ROUND') {
++            later(() => {
++              useGame.setState((s) => ({ dealSignal: s.dealSignal + 1 }));
++            }, ROUND_CALL);
++          }
++          speakEvents(remoteEvents, chars);
++          const gen = generation;
++          void eventChain.then(() => {
++            if (generation === gen) scheduleOnline();
++          });
++        }
++      }
++    };
++
++    roomConn = connectRoomSocket(rid, characterId, {
++      onOpen: () => set({ onlineConnected: true, onlineError: null }),
++      onMessage: onServerMsg,
++      onClose: (reason) => {
++        roomConn = null;
++        set({
++          onlineConnected: false,
++          onlineError: reason,
++        });
++      },
++    });
++  },
++
++  pickOnlineCharacter: (characterId) => {
++    set({ characterId });
++    roomConn?.send({ t: 'PICK_CHAR', characterId });
++  },
++
++  setOnlineMaxPlayers: (n) => {
++    roomConn?.send({ t: 'SET_MAX_PLAYERS', maxPlayers: n });
++  },
++
++  startOnlineGame: () => {
++    roomConn?.send({ t: 'START_GAME' });
++  },
++
++  leaveOnlineRoom: () => {
++    roomConn?.close(true);
++    roomConn = null;
++    clearRoomParam();
++    set({
++      onlineRoom: null,
++      onlineSeatMeta: [],
++      onlineSpectator: false,
++      onlineConnected: false,
++      onlineError: null,
++    });
++  },
++
+   setVolume: (v) => {
+     const clamped = Math.min(1, Math.max(0, v));
+     setMasterVolume(clamped);
+@@ -1010,7 +1229,37 @@ const PLAY_LEAD = 320 / SPEED;   // 出牌落桌
+ const BOT_THINK = 720 / SPEED;   // 机器人「思考」固定时长，节奏才匀
+ const REVEAL_HOLD = 4400 / SPEED;
+ 
++function scheduleOnline(): void {
++  clearRoundTimers();
++  const state = useGame.getState();
++  const { game } = state;
++  if (game.phase !== 'turn') {
++    useGame.setState({ thinkingSeat: null, deadline: null, inputLocked: false });
++    return;
++  }
++  let lead = PLAY_LEAD;
++  if (game.round !== lastRound) {
++    lastRound = game.round;
++    lead = Math.max(lead, 1600 / SPEED);
++  }
++  const seat = game.turnSeat;
++  if (seat !== HUMAN_SEAT || state.onlineSpectator) {
++    useGame.setState({ thinkingSeat: seat, deadline: null, inputLocked: false });
++    return;
++  }
++  useGame.setState({ thinkingSeat: null, deadline: null, inputLocked: true });
++  turnTimer = setGameTimeout(() => {
++    const cur = useGame.getState();
++    if (cur.game.phase !== 'turn' || cur.game.turnSeat !== HUMAN_SEAT || cur.onlineSpectator) return;
++    useGame.setState({ deadline: gameNow() + TURN_MS, inputLocked: false });
++  }, lead);
++}
++
+ function schedule(): void {
++  if (useGame.getState().onlineRoom) {
++    scheduleOnline();
++    return;
++  }
+   clearRoundTimers();
+   const state = useGame.getState();
+   const { game } = state;
